@@ -800,6 +800,20 @@ describe('CouplingDetailPanel — alternative-storage coupling (Feature #194)', 
     expect(wrapper.find('[data-testid="ai-suggestion-btn"]').exists()).toBe(false)
   })
 
+  it('only lets the user pick a storage, without an expression step', async () => {
+    const { wrapper, store, mapping } = mountAlternativeStoragePanel()
+    expect(wrapper.find('[data-testid="add-expression-btn"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Nog geen opslag gekozen.')
+    expect(wrapper.text()).not.toContain('Transformatieregel')
+
+    // An expression from an earlier version stays visible and can be removed.
+    store.setTransformationRule(mapping.id, { expression: '1', label: '1', source: 'manual' })
+    await wrapper.vm.$nextTick()
+    const { id } = store.mappings[0]!.transformations[0]!
+    expect(wrapper.find(`[data-testid="rule-edit-${id}"]`).exists()).toBe(false)
+    expect(wrapper.find(`[data-testid="rule-delete-${id}"]`).exists()).toBe(true)
+  })
+
   // No name, no destination in the export — so no manual "Markeer als opgelost".
   it('offers no manual resolution for the alternative-storage problem', async () => {
     const { wrapper } = mountAlternativeStoragePanel()

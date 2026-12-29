@@ -5,14 +5,15 @@
  */
 withDefaults(
   defineProps<{
-    number: number
+    // Absent when it is the only step.
+    number?: number
     title: string
     // Steps without a toggle are always open.
     collapsible?: boolean
     open?: boolean
     toggleTestid?: string
   }>(),
-  { collapsible: true, open: true, toggleTestid: undefined },
+  { collapsible: true, open: true, toggleTestid: undefined, number: undefined },
 )
 const emit = defineEmits<{ toggle: [] }>()
 </script>
@@ -28,6 +29,7 @@ const emit = defineEmits<{ toggle: [] }>()
       @click="collapsible && emit('toggle')"
     >
       <span
+        v-if="number !== undefined"
         class="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-100 text-[11px] font-semibold text-blue-700"
         aria-hidden="true"
         >{{ number }}</span

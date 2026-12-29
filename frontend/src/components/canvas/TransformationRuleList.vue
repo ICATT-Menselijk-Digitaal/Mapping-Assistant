@@ -8,11 +8,17 @@ import { MISMATCH_LABELS, resolvedMismatches, ruleTitle } from '@/domain/couplin
  * target-less coupling. With `mustPick`, an older coupling has several
  * expressions and the user picks the one to keep.
  */
-defineProps<{
-  rules: TransformationRule[]
-  mappingId: string
-  mustPick?: boolean
-}>()
+withDefaults(
+  defineProps<{
+    rules: TransformationRule[]
+    mappingId: string
+    mustPick?: boolean
+    // False when the panel has no expression step to edit in.
+    editable?: boolean
+    emptyText?: string
+  }>(),
+  { editable: true, emptyText: 'Nog geen regel.' },
+)
 const emit = defineEmits<{ edit: [] }>()
 
 const store = useMappings()
@@ -77,7 +83,7 @@ function isExpression(rule: TransformationRule): boolean {
         </button>
         <template v-else>
           <button
-            v-if="isExpression(rule)"
+            v-if="editable && isExpression(rule)"
             type="button"
             class="text-blue-700 hover:underline"
             :data-testid="`rule-edit-${rule.id}`"
@@ -97,6 +103,6 @@ function isExpression(rule: TransformationRule): boolean {
       </div>
     </div>
 
-    <p v-if="rules.length === 0" class="text-xs text-slate-500">Nog geen regel.</p>
+    <p v-if="rules.length === 0" class="text-xs text-slate-500">{{ emptyText }}</p>
   </div>
 </template>

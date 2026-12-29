@@ -403,7 +403,11 @@ function cancelRemoveComment() {
         class="mx-4 mb-4 list-none rounded border border-slate-200 px-3"
         aria-label="Stappen om de koppeling op te lossen"
       >
-        <SolveStep :number="1" title="Gedetecteerde problemen" :collapsible="false">
+        <SolveStep
+          :number="targetField ? 1 : undefined"
+          title="Gedetecteerde problemen"
+          :collapsible="false"
+        >
           <div v-if="detectedMismatches.length > 0" class="space-y-1.5">
             <MismatchCard
               v-for="type in detectedMismatches"
@@ -466,7 +470,8 @@ function cancelRemoveComment() {
           </p>
         </SolveStep>
 
-        <!-- Not for a target-less coupling: there is nothing to convert to. -->
+        <!-- Steps 2 and 3 are not for a target-less coupling: the user only
+             picks a storage there, so there is nothing to convert to. -->
         <SolveStep
           v-if="targetField"
           :number="2"
@@ -486,7 +491,8 @@ function cancelRemoveComment() {
         </SolveStep>
 
         <SolveStep
-          :number="targetField ? 3 : 2"
+          v-if="targetField"
+          :number="3"
           :title="currentRule ? 'Pas de expressie zelf aan' : 'Schrijf zelf een expressie'"
           :open="isManualStepOpen"
           toggle-testid="add-expression-btn"
@@ -508,12 +514,16 @@ function cancelRemoveComment() {
 
       <!-- The result of the steps above -->
       <div v-if="hasBothSides" class="mx-4 mb-4">
-        <p class="mb-1.5 text-sm font-medium text-slate-800">Transformatieregel</p>
+        <p class="mb-1.5 text-sm font-medium text-slate-800">
+          {{ targetField ? 'Transformatieregel' : 'Alternatieve opslag' }}
+        </p>
         <TransformationRuleList
           :key="selectedMapping.id"
           :rules="selectedMapping.transformations"
           :mapping-id="selectedMapping.id"
           :must-pick="mustPickRule"
+          :editable="!!targetField"
+          :empty-text="targetField ? undefined : 'Nog geen opslag gekozen.'"
           @edit="editRule"
         />
       </div>

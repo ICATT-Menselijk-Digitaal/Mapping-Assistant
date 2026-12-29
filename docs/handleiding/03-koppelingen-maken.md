@@ -59,6 +59,8 @@ Soms is er in het nieuwe systeem geen plek voor een bronveld, maar wil je de waa
 
 MAP stelt namen voor die je al eerder hebt gebruikt. Gebruik steeds dezelfde schrijfwijze: `PDF` en `pdf` zijn twee verschillende namen. MAP waarschuwt hiervoor.
 
+Je kiest hier alleen de opslag. Een transformatie met AI of een eigen expressie is niet mogelijk, want er is geen doelveld.
+
 MAP maakt zelf geen PDF. De naam komt in het exportbestand en de migratietool doet er iets mee.
 
 Een standaardwaarde of alternatieve opslag heeft maar aan één kant een veld. In het scherm zie je daarom een **stip** in plaats van een lijn. Je ziet ook stippen als de velden van een gewone koppeling aan beide kanten in een dichtgeklapte groep zitten. Klap een groep open om de lijn te zien.
