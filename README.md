@@ -1,58 +1,108 @@
 # Mapping Assistant
 
-Mapping Assistant helpt functioneel beheerders bij gemeenten om veld-voor-veld koppelingen te maken tussen bron- en doelsystemen, inclusief datatransformaties. AI-suggesties voor zowel koppelingen als transformaties binnen een koppeling versnellen het koppelproces; iedere suggestie wordt door de beheerder gecontroleerd en bevestigd voordat deze wordt toegepast.
+Mapping Assistant (MAP) helpt functioneel beheerders bij gemeenten om vast te leggen hoe gegevens van het ene systeem naar het andere gaan. Je koppelt velden uit een bronsysteem aan velden in een doelsysteem en geeft aan welke waarden onderweg moeten worden aangepast. AI kan voorstellen doen; de beheerder beoordeelt elk voorstel.
 
-**Wil je met Mapping Assistant werken? Lees de [handleiding](docs/handleiding/README.md).**
+Het resultaat is een exportbestand voor een migratietool. MAP verplaatst zelf geen gegevens.
 
-Zie [docs/steering/VISION.md](docs/steering/VISION.md) voor meer informatie over de productvisie en doelgroep.
+ICATT ontwikkelt MAP in opdracht van Dimpact.
 
-ICATT ontwikkelt Mapping Assistant in opdracht van Dimpact. Responsible AI is een van onze basisprincipes, samen met de uitgangspunten van de Nederlandse Digitaliseringsstrategie.
+> **Wil je met MAP werken?** Lees de [handleiding](docs/handleiding/README.md). Deze README is voor wie MAP wil installeren of eraan wil ontwikkelen.
 
-De applicatie wordt ontwikkeld aan de hand van Spec Driven Development. Epics, features, taken & bugs zijn beschreven in het Engels.
+**Status:** in ontwikkeling. Er is nog geen officiële release.
 
-## Features
+## Wat kan MAP?
 
-Deze codebase bestaat uit de volgende features:
+- Een bronschema en een of meer doelschema's laden uit OpenAPI-specificaties
+- Velden met de hand koppelen, of met AI-suggesties
+- Verschillen tussen velden herkennen en oplossen met transformaties
+- Koppelingssets exporteren en importeren
 
-- Bron- en doelschema's laden vanuit OpenAPI-specificaties
-- Handmatig veldkoppelingen maken tussen bron- en doelvelden
-- Transformatieregels toevoegen wanneer gekoppelde velden niet direct compatibel zijn
-- AI-suggesties voor veldkoppelingen en transformaties, met vertrouwensscore
-- Validatie van koppelingen (compatibel / beperkt / incompatibel)
-- Koppelingsets exporteren en importeren
+## Hoe werkt het technisch?
 
-## Aan de slag
+MAP is een webapplicatie (Vue 3 en TypeScript) die volledig in de browser draait. Er is geen backend en geen database.
 
-### Vereisten
+- **Opslag:** al het werk staat in de browser van de gebruiker (IndexedDB). Een export is de enige back-up. Zie [Lokale opslag en risico's](docs/handleiding/07-lokale-opslag.md).
+- **AI:** de browser stuurt informatie over de velden rechtstreeks naar [OpenRouter](https://openrouter.ai). Elke gebruiker voert in de app een eigen API-sleutel in. Zonder sleutel werkt de rest gewoon. Zie [Welke gegevens gaan naar de AI?](docs/handleiding/05-ai-suggesties.md#welke-gegevens-gaan-naar-de-ai)
 
-- Node.js `^20.19.0` of `>=22.12.0`
-- npm
-- Een API-key van [OpenRouter](https://openrouter.ai/keys) om AI-suggesties lokaal te gebruiken
+Meer hierover staat in [TECH.md](docs/steering/TECH.md).
 
-### Installatie
+## Lokaal ontwikkelen
+
+Je hebt [Node.js](https://nodejs.org) 26.7 of hoger nodig.
 
 ```bash
-# Clone de repository
 git clone https://github.com/ICATT-Menselijk-Digitaal/Mapping-Assistant.git
 cd Mapping-Assistant/frontend
-
-# Installeer dependencies
-npm install
-```
-
-### Lokaal draaien
-
-```bash
+npm ci
 npm run dev
 ```
 
-Voor AI-ondersteunde koppel- en transformatiesuggesties is een API-key vereist. Zie [frontend/README.md](frontend/README.md#environment-variables) voor het instellen van `VITE_OPENROUTER_API_KEY`. Zonder deze key werkt de rest van de applicatie gewoon, maar zijn AI-suggesties niet beschikbaar.
+Open daarna http://localhost:5173.
 
-## Ontwikkelstatus
+Je kunt de API-sleutel voor AI in de app invoeren, of instellen in een lokaal bestand. Zie [frontend/README.md](frontend/README.md#environment-variables).
 
-Dit project heeft de status: **in ontwikkeling**
+### Controles
 
-Mapping Assistant komt voort uit een proof-of-concept en wordt momenteel doorontwikkeld richting een productierijpe applicatie.
+Voer deze uit in de map `frontend` voordat je een pull request opent. De CI controleert hetzelfde.
+
+| Commando | Wat doet het? |
+|---|---|
+| `npm run test:unit -- --run` | Unittests |
+| `npm run type-check` | Typecontrole |
+| `npm run lint` | Codestijl controleren en waar mogelijk herstellen |
+| `npm run format:ci` | Opmaak controleren (herstellen: `npx prettier --write src/`) |
+| `npm run build` | Productieversie bouwen in `frontend/dist` |
+
+## Installeren op een server
+
+MAP bestaat uit statische bestanden in een nginx-container die luistert op poort 8080. Er zijn geen instellingen of geheimen nodig.
+
+Bied MAP altijd aan via **HTTPS**. Zonder HTTPS blokkeert de browser functies die MAP nodig heeft (behalve op `localhost`).
+
+> **Let op:** het werk van gebruikers hoort bij het webadres. Verandert het adres, dan begint MAP daar leeg. Laat gebruikers vooraf exporteren.
+
+### Docker
+
+```bash
+docker run --rm -p 8080:8080 ghcr.io/icatt-menselijk-digitaal/mapping-assistant:main
+```
+
+Open daarna http://localhost:8080. De tag `main` volgt de laatste ontwikkelversie.
+
+Zelf een image bouwen doe je vanuit de hoofdmap van de repository:
+
+```bash
+docker build -f frontend/Dockerfile -t mapping-assistant .
+```
+
+### Kubernetes (Helm)
+
+De chart staat in [charts/mapping-assistant](charts/mapping-assistant). Zolang er geen release is, moet je zelf een image-tag opgeven:
+
+```bash
+helm upgrade --install mapping-assistant charts/mapping-assistant --set image.tag=main
+```
+
+Stel de ingress, TLS en resources in via een eigen values-bestand. Alle opties staan in [values.yaml](charts/mapping-assistant/values.yaml).
+
+### Een release maken
+
+Push een tag in de vorm `v1.2.3`. GitHub Actions publiceert dan de Docker-image en de Helm-chart met dat versienummer op GHCR.
+
+## Documentatie
+
+| Document | Inhoud |
+|---|---|
+| [Handleiding](docs/handleiding/README.md) | Werken met MAP, voor functioneel beheerders |
+| [CHANGELOG.md](CHANGELOG.md) | Wijzigingen |
+| [VISION.md](docs/steering/VISION.md) | Productvisie en doelgroep |
+| [TECH.md](docs/steering/TECH.md) | Technische architectuur |
+| [DESIGN.md](docs/steering/DESIGN.md) | Ontwerprichtlijnen |
+| [QA.md](docs/steering/QA.md) | Teststrategie |
+| [decision-record.md](docs/decision-record.md) | Genomen besluiten |
+| [glossary.md](docs/glossary.md) | Begrippenlijst |
+
+Epics, features, taken en bugs staan in het Engels in de [GitHub-issues](https://github.com/ICATT-Menselijk-Digitaal/Mapping-Assistant/issues).
 
 ## Licentie
 
@@ -60,17 +110,5 @@ Nog te bepalen.
 
 ## Contact
 
-Naam: Martin de Bijl\
-Email: martin.debijl@dimpact.nl\
-Organisatie: Dimpact
-
-Email: office@icatt.nl\
-Organisatie: ICATT
-
-## Meer informatie
-
-- [docs/handleiding](docs/handleiding/README.md) — handleiding voor gebruikers
-- [docs/steering/VISION.md](docs/steering/VISION.md) — productvisie en doelgroep
-- [docs/steering/TECH.md](docs/steering/TECH.md) — technische architectuur
-- [docs/steering/QA.md](docs/steering/QA.md) — teststrategie
-- [docs/glossary.md](docs/glossary.md) — begrippenlijst
+- **Dimpact:** Martin de Bijl, martin.debijl@dimpact.nl
+- **ICATT:** office@icatt.nl
