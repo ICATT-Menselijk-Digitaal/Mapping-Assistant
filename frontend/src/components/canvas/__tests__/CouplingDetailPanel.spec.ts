@@ -29,6 +29,7 @@ const srcNodes: SchemaFieldNode[] = [
     dateNotation: 'date',
     required: false,
   },
+  { id: 'src-bool', name: 'afgerond', path: 'afgerond', dataType: 'boolean', required: false },
   { id: 'src-num', name: 'bedrag', path: 'bedrag', dataType: 'number', required: false },
 ]
 const tgtNodes: SchemaFieldNode[] = [
@@ -64,6 +65,14 @@ const tgtNodes: SchemaFieldNode[] = [
     path: 'moment',
     dataType: 'date',
     dateNotation: 'date-time',
+    required: true,
+  },
+  {
+    id: 'tgt-enum',
+    name: 'status',
+    path: 'status',
+    dataType: 'string',
+    enumValues: ['open', 'dicht'],
     required: true,
   },
   { id: 'tgt-date-req', name: 'slot', path: 'slot', dataType: 'date', required: true },
@@ -1076,6 +1085,24 @@ describe('CouplingDetailPanel — solving flow', () => {
     expect(wrapper.find('[data-testid="detail-validation-section"]').text()).toContain(
       'Alle problemen opgelost',
     )
+  })
+
+  it('offers no automatic solution for a target with fixed values', async () => {
+    const { wrapper, store, mapping } = mountPanel('src-bool', 'tgt-enum')
+    expect(wrapper.find('[data-testid="detail-target-field"]').text()).toContain('open, dicht')
+    expect(has(wrapper, 'mismatch-hint-enum')).toBe(true)
+    expect(has(wrapper, 'mismatch-solve-enum')).toBe(false)
+    // A default alone would pass on true/false, which the target refuses.
+    expect(has(wrapper, 'mismatch-solve-default')).toBe(false)
+
+    store.setTransformationRule(mapping.id, {
+      expression: 'afgerond = true ? "dicht" : afgerond = false ? "open" : null',
+      label: 'Vertaling',
+      source: 'manual',
+      resolvesMismatch: 'enum',
+    })
+    await wrapper.vm.$nextTick()
+    expect(has(wrapper, 'mismatch-solve-default')).toBe(true)
   })
 
   it('does not ask for the target notation when the schema says it', async () => {

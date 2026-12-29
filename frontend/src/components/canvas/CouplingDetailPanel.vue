@@ -152,6 +152,7 @@ function fieldSummary(field: SchemaField): string {
   const parts = [dataTypeLabel(field.dataType, field.dateNotation)]
   if (field.dataType === 'string' && field.maxLength) parts.push(`max. ${field.maxLength} tekens`)
   parts.push(field.required ? 'verplicht' : 'optioneel')
+  if (field.enumValues) parts.push(`vaste waarden: ${field.enumValues.join(', ')}`)
   return parts.join(', ')
 }
 

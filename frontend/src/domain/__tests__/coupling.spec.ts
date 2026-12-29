@@ -151,6 +151,27 @@ describe('analyze — mismatches', () => {
     expect(analyze(src, tgt).mismatches).not.toContain('cast')
   })
 
+  it.each<[string, Partial<SchemaField>, Partial<SchemaField>, MismatchType[]]>([
+    ['boolean → fixed texts', { dataType: 'boolean' }, {}, ['enum']],
+    ['number → fixed texts', { dataType: 'number' }, {}, ['enum']],
+    ['date → fixed texts', { dataType: 'date' }, {}, ['enum']],
+    ['free text → fixed texts', {}, {}, ['enum']],
+    ['free text → fixed texts with a maxLength', {}, { maxLength: 5 }, ['enum']],
+    ['other fixed texts', { enumValues: ['open', 'O'] }, {}, ['enum']],
+    ['fixed texts the target all accepts', { enumValues: ['open'] }, {}, []],
+    ['an optional source', { dataType: 'boolean' }, { required: true }, ['enum', 'default']],
+    [
+      'boolean → "true"/"false"',
+      { dataType: 'boolean' },
+      { enumValues: ['true', 'false'] },
+      ['cast'],
+    ],
+    ['a boolean target', {}, { dataType: 'boolean', enumValues: ['true', 'false'] }, ['cast']],
+  ])('target with fixed values, from %s', (_, source, target, expected) => {
+    const tgt = field({ enumValues: ['open', 'dicht'], ...target })
+    expect(analyze(field(source), tgt).mismatches).toEqual(expected)
+  })
+
   it('raises a date-format mismatch only when one date has a time and the other not', () => {
     const date = field({ dataType: 'date', dateNotation: 'date' })
     const dateTime = field({ dataType: 'date', dateNotation: 'date-time' })

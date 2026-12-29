@@ -45,9 +45,31 @@ function isIncompatible(source: SchemaField, target: SchemaField): boolean {
   return INCOMPATIBLE_PAIRS.has(`${source.dataType}-${target.dataType}`)
 }
 
+/**
+ * True when the target only accepts fixed values and the source can hold
+ * something else. Only a person knows which value means what, so converting the
+ * type (true → "true") would give a value that fits the type but is refused.
+ */
+function needsValueTranslation(source: SchemaField, target: SchemaField): boolean {
+  if (!target.enumValues || target.dataType === 'boolean') return false
+  const sourceValues =
+    source.enumValues ?? (source.dataType === 'boolean' ? ['true', 'false'] : undefined)
+  return !sourceValues?.every((value) => target.enumValues!.includes(value))
+}
+
 function detectMismatches(source: SchemaField, target: SchemaField): MismatchType[] {
   const mismatches: MismatchType[] = []
   const key = `${source.dataType}-${target.dataType}`
+
+  if (!source.required && target.required) {
+    mismatches.push('default')
+  }
+
+  // Replaces the problems below: shortening or converting a value doesn't turn
+  // it into one the target accepts.
+  if (needsValueTranslation(source, target)) {
+    return ['enum', ...mismatches]
+  }
 
   if (
     source.dataType === 'string' &&
@@ -55,11 +77,7 @@ function detectMismatches(source: SchemaField, target: SchemaField): MismatchTyp
     target.maxLength !== undefined &&
     (source.maxLength === undefined || source.maxLength > target.maxLength)
   ) {
-    mismatches.push('truncate')
-  }
-
-  if (!source.required && target.required) {
-    mismatches.push('default')
+    mismatches.unshift('truncate')
   }
 
   if (source.dataType !== target.dataType && !CASTABLE_PAIRS.has(key)) {
@@ -135,6 +153,7 @@ export const MISMATCH_LABELS: Record<MismatchType, string> = {
   default: 'Bronveld is optioneel, doelveld is verplicht',
   cast: 'Type conversie vereist',
   'date-format': 'Eén veld heeft een tijd, het andere niet',
+  enum: 'Doelveld accepteert alleen vaste waarden',
   'missing-source': 'Standaardwaarde vereist, geen bronveld beschikbaar',
   'missing-target': 'Alternatieve opslag vereist, geen doelveld beschikbaar',
 }
@@ -190,9 +209,11 @@ export function canSolveAutomatically(
   type: MismatchType,
   source: SchemaField | null,
   target: SchemaField | null,
-  mapping: Pick<FieldMapping, 'transformations'>,
+  mapping: Pick<FieldMapping, 'transformations' | 'manuallyResolvedMismatches'>,
 ): boolean {
   switch (type) {
+    case 'enum':
+      return false
     case 'missing-target':
       return source !== null
     case 'missing-source':
@@ -208,6 +229,9 @@ export function canSolveAutomatically(
         source !== null &&
         target !== null &&
         supportsStaticValue(target.dataType) &&
+        (!needsValueTranslation(source, target) ||
+          isMismatchResolved('enum', mapping) ||
+          !!mapping.manuallyResolvedMismatches?.includes('enum')) &&
         (!detectMismatches(source, target).includes('cast') ||
           supportsCast(source.dataType, target.dataType) ||
           isMismatchResolved('cast', mapping))

@@ -5,6 +5,7 @@ export type MismatchType =
   | 'default'
   | 'cast'
   | 'date-format'
+  | 'enum'
   | 'missing-source'
   | 'missing-target'
 export type RuleSource = 'manual' | 'mismatch-solution' | 'ai'

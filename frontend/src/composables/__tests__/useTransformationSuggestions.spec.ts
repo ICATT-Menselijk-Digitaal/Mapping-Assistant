@@ -99,6 +99,12 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     expect(await promptFor(field({ path: 'zaak.zaak-type' }))).toContain('zaak.`zaak-type`')
   })
 
+  it('tells the AI which fixed values a field accepts', async () => {
+    expect(await promptFor(field({ enumValues: ['open', 'dicht'] }))).toContain(
+      'alleen deze waarden: ["open","dicht"]',
+    )
+  })
+
   it('can write a value for a target without a source field', async () => {
     const prompt = await promptFor(null, 'de datum van vandaag')
     expect(prompt).toContain('Bronveld: geen')

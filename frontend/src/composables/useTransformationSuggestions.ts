@@ -11,6 +11,7 @@ export const MAX_INSTRUCTION_LENGTH = 500
 function fieldDesc(f: SchemaField): string {
   const parts: string[] = [f.dateNotation ?? f.dataType]
   if (f.maxLength !== undefined) parts.push(`max ${f.maxLength}`)
+  if (f.enumValues) parts.push(`alleen deze waarden: ${JSON.stringify(f.enumValues)}`)
   if (f.required) parts.push('vereist')
   const base = `${f.path} (${parts.join(', ')})`
   return f.description ? `${base} — ${f.description}` : base

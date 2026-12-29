@@ -26,12 +26,13 @@ Zodra je twee velden koppelt, vergelijkt MAP hun eigenschappen. Verschillen staa
 | **Bronveld is optioneel, doelveld is verplicht** | De bron kan leeg zijn, terwijl het doel altijd een waarde nodig heeft |
 | **Type conversie vereist** | De velden zijn van een ander soort, bijvoorbeeld tekst en datum |
 | **Eén veld heeft een tijd, het andere niet** | Het ene veld is alleen een datum, het andere een datum met tijd |
+| **Doelveld accepteert alleen vaste waarden** | Het doelveld heeft een vaste lijst (`enum`) en de bron kan iets anders bevatten |
 | **Standaardwaarde vereist** | Het doelveld heeft [geen bronveld](03-koppelingen-maken.md#doelveld-zonder-bronveld-standaardwaarde) |
 | **Alternatieve opslag vereist** | Het bronveld heeft [geen doelveld](03-koppelingen-maken.md#bronveld-zonder-doelveld-alternatieve-opslag) |
 
-Bij elk probleem staat **● Vereist** of **✓ Opgelost**. Een getal naar een tekstveld ziet MAP niet als probleem.
+Bij elk probleem staat **● Vereist** of **✓ Opgelost**. Een getal naar een gewoon tekstveld ziet MAP niet als probleem.
 
-MAP kijkt alleen naar de eigenschappen in het schema. Staat er in een beschrijving bijvoorbeeld "alleen hoofdletters", dan herkent MAP dat niet als probleem. Vergelijk ook zelf de vaste waarden van `enum`-velden: ook daar waarschuwt MAP niet voor. Bij datums gaat MAP ervan uit dat het systeem zich houdt aan de notatie die bij het schema hoort: `2026-12-29`, of `2026-12-29T09:30:00Z` met tijd.
+MAP kijkt alleen naar de eigenschappen in het schema. Staat er in een beschrijving bijvoorbeeld "alleen hoofdletters", dan herkent MAP dat niet als probleem. Bij datums gaat MAP ervan uit dat het systeem zich houdt aan de notatie die bij het schema hoort: `2026-12-29`, of `2026-12-29T09:30:00Z` met tijd.
 
 ## In welke volgorde los je problemen op?
 
@@ -76,6 +77,8 @@ Let op deze twee punten:
 - **Bij datum en tijd naar datum blijft de datum staan zoals die geschreven is.** Staat de tijd in UTC, dan kan het in Nederland al de volgende dag zijn: `2026-12-29T23:30:00Z` wordt `2026-12-29`, terwijl het hier al 30 december is.
 
 Zie je geen knop **Oplossen**? Dan kan MAP het niet betrouwbaar zelf, bijvoorbeeld bij een getal naar een datum. Ga dan door met stap 2.
+
+**Vaste waarden.** Accepteert het doelveld alleen `open` en `gesloten`, en is het bronveld een ja/nee-veld? Dan weet alleen jij wat ja betekent. MAP biedt daarom geen knop **Oplossen**. Vertel het de AI, bijvoorbeeld: *"Ja wordt gesloten, nee wordt open."* De toegestane waarden staan bovenaan het detailscherm. Controleer zelf of de regel alleen die waarden oplevert, want MAP controleert dat niet. Is het bronveld ook optioneel, dan verschijnt **Oplossen** voor de standaardwaarde pas als de vaste waarden zijn opgelost.
 
 ## Stap 2: oplossen met AI
 
