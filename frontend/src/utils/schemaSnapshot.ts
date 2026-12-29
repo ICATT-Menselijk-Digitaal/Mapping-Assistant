@@ -4,38 +4,63 @@ import type { MappingSide } from '@/domain/coupling'
 import type { SchemaSnapshot } from '@/api/resources'
 import type { ExportedSchema } from './exportSerializer'
 import { ImportFormatError } from './importDeserializer'
-import { parseOpenApiSchema, parseOpenApiSchemaFiltered, schemasByOperation } from './openApiParser'
+import {
+  parseOpenApiSchema,
+  parseOpenApiSchemaFiltered,
+  schemasByOperation,
+  type OperationSchemas,
+} from './openApiParser'
 import { buildSchemaFromFields } from './schemaFromFields'
 
+/**
+ * Parse a spec and also build the part shown on this side, so that a spec that
+ * can't be shown is refused here instead of breaking the app once it is stored.
+ */
+function createSnapshot(rawSpec: unknown, side: MappingSide): SchemaSnapshot {
+  const snapshot = { schema: parseOpenApiSchema(rawSpec), rawSpec }
+  displayedSchemaOf(snapshot, side)
+  return snapshot
+}
+
 /** Parse the text of a YAML or JSON OpenAPI spec. Throws a user-facing (Dutch) error. */
-export function parseSpecContent(content: string): SchemaSnapshot {
+export function parseSpecContent(content: string, side: MappingSide): SchemaSnapshot {
   let spec: unknown
   try {
     spec = yaml.load(content)
   } catch {
     throw new Error('Ongeldig bestand: geen geldige YAML, JSON of OpenAPI-spec')
   }
-  return { schema: parseOpenApiSchema(spec), rawSpec: spec }
+  try {
+    return createSnapshot(spec, side)
+  } catch (e) {
+    // The parser trips over a malformed spec with a technical (English) error.
+    if (e instanceof TypeError || e instanceof RangeError) {
+      throw new Error('Ongeldig bestand: de OpenAPI-spec bevat een onjuist opgebouwd schema')
+    }
+    throw e
+  }
 }
 
-export async function fetchSpec(url: string): Promise<SchemaSnapshot> {
+export async function fetchSpec(url: string, side: MappingSide): Promise<SchemaSnapshot> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Kon URL niet ophalen (${response.status})`)
-  return parseSpecContent(await response.text())
+  return parseSpecContent(await response.text(), side)
 }
 
-/** The schema names the side reads from (GET responses) or writes to (POST requests). */
-export function operationSchemaNames(rawSpec: unknown, side: MappingSide): string[] {
+/** The schemas the side reads from (GET responses) or writes to (POST requests). */
+function operationSchemas(rawSpec: unknown, side: MappingSide): OperationSchemas {
   return side === 'source'
-    ? schemasByOperation(rawSpec, 'get', 'response').names
-    : schemasByOperation(rawSpec, 'post', 'request').names
+    ? schemasByOperation(rawSpec, 'get', 'response')
+    : schemasByOperation(rawSpec, 'post', 'request')
 }
 
 /** The part of a loaded spec that can be coupled on this side. */
 export function displayedSchemaOf(snapshot: SchemaSnapshot, side: MappingSide): Schema {
   if (!snapshot.rawSpec) return snapshot.schema
-  const names = operationSchemaNames(snapshot.rawSpec, side)
-  return names.length === 0 ? EMPTY_SCHEMA : parseOpenApiSchemaFiltered(snapshot.rawSpec, names)
+  const { names, inlineSchemas } = operationSchemas(snapshot.rawSpec, side)
+  return names.length === 0
+    ? EMPTY_SCHEMA
+    : parseOpenApiSchemaFiltered(snapshot.rawSpec, names, inlineSchemas)
 }
 
 /**
@@ -50,7 +75,7 @@ export function snapshotFromExport(
 ): SchemaSnapshot {
   if (exported.openApiSpec !== undefined) {
     try {
-      return { schema: parseOpenApiSchema(exported.openApiSpec), rawSpec: exported.openApiSpec }
+      return createSnapshot(exported.openApiSpec, label === 'bronschema' ? 'source' : 'target')
     } catch {
       throw new ImportFormatError(
         `de OpenAPI-specificatie van het ${label} "${exported.name}" is ongeldig.`,

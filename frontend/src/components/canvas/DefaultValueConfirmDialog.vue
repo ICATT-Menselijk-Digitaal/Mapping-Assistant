@@ -32,7 +32,7 @@ const emit = defineEmits<{ confirm: []; close: [] }>()
           fieldTypeBadge(field.dataType).text,
         ]"
       >
-        {{ fieldTypeBadge(field.dataType).label }}
+        {{ fieldTypeBadge(field.dataType, field.dateNotation).label }}
       </span>
     </div>
   </MismatchDialogShell>

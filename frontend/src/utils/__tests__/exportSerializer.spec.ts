@@ -140,6 +140,19 @@ describe('serializeMappingSet', () => {
     })
   })
 
+  it('exports every problem a combined rule resolves', () => {
+    const combined: TransformationRule = { ...truncationRule, alsoResolves: ['default'] }
+    const result = serializeMappingSet({
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
+      mappings: [{ ...mappings[0]!, transformations: [combined, truncationRule] }],
+      aiStats: emptyAiStats,
+    })
+    const [first, second] = result.fieldMappings[0]!.transformations
+    expect(first).toMatchObject({ resolvesMismatch: 'truncate', alsoResolves: ['default'] })
+    expect(second).not.toHaveProperty('alsoResolves')
+  })
+
   it('strips id and solutionParams from exported rules', () => {
     const result = serializeMappingSet({
       source: { schema: sourceSchema, rawSpec: null },

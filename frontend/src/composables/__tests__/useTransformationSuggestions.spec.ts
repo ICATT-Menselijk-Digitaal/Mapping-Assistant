@@ -3,7 +3,6 @@ import { setActivePinia, createPinia } from 'pinia'
 import { useTransformationSuggestions } from '../useTransformationSuggestions'
 import { useMappings } from '../useMappings'
 import type { SchemaField } from '@/types'
-import type { TransformationRule } from '@/types/mapping'
 
 function field(overrides: Partial<SchemaField> = {}): SchemaField {
   return {
@@ -50,7 +49,7 @@ afterEach(() => {
 
 describe('useTransformationSuggestions — generateSuggestion', () => {
   // Scenario: AI Suggestie generates a rule covering all detected mismatches
-  it('appends a rule with source "ai", expression, explanation, and example on success', async () => {
+  it('offers the generated rule as a proposal, without adding it to the coupling', async () => {
     const payload = JSON.stringify({
       expression: '$substring($, 0, 47) & "..."',
       label: 'Afkappen',
@@ -62,57 +61,62 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
 
     const store = useTransformationSuggestions()
-    await store.generateSuggestion(mapping.id, srcLong, tgtShort, [])
+    await store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
 
     const rules = mappingsStore.mappings.find((m) => m.id === mapping.id)!.transformations
-    expect(rules).toHaveLength(1)
-    expect(rules[0]!.source).toBe('ai')
-    expect(rules[0]!.expression).toBe('$substring($, 0, 47) & "..."')
-    expect(rules[0]!.aiExplanation).toBeDefined()
+    expect(rules).toHaveLength(0)
+    expect(store.proposals[mapping.id]).toEqual(JSON.parse(payload))
+    expect(store.errors[mapping.id]).toBeUndefined()
+
+    store.discardProposal(mapping.id)
+    expect(store.proposals[mapping.id]).toBeUndefined()
   })
 
-  // Scenario: Existing rules are sent as context so the AI does not duplicate them
-  it('includes existing rule expressions under "Bestaande regels (niet opnieuw voorstellen)" in the prompt', async () => {
+  async function promptFor(
+    source: SchemaField | null,
+    instruction?: string,
+    current?: string,
+  ): Promise<string> {
     const fetchSpy = vi.fn<typeof fetch>().mockResolvedValue({ ok: false } as unknown as Response)
     vi.stubGlobal('fetch', fetchSpy)
-
-    const mappingsStore = useMappings()
-    const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
-
-    const existingRule: TransformationRule = {
-      id: 'r1',
-      expression: '$string($)',
-      label: 'test',
-      source: 'manual',
-    }
-
     const store = useTransformationSuggestions()
-    await store.generateSuggestion(mapping.id, srcLong, tgtShort, [existingRule])
-
-    expect(fetchSpy).toHaveBeenCalledOnce()
+    await store.generateSuggestion('m1', source, tgtShort, current, undefined, instruction)
     const body = JSON.parse(fetchSpy.mock.calls[0]![1]!.body as string) as {
       messages: Array<{ content: string }>
     }
-    const prompt = body.messages[0]!.content
-    expect(prompt).toContain('$string($)')
-    expect(prompt).toContain('Bestaande regels (niet opnieuw voorstellen)')
+    return body.messages[0]!.content
+  }
+
+  it("adds the user's instruction to the prompt, and only when there is one", async () => {
+    const wish = 'Als de datum leeg is, vul dan de datum van vandaag in'
+    expect(await promptFor(srcLong, `  ${wish}  `)).toContain(
+      `Instructie van de gebruiker (volg deze; gaat voor op je eigen inschatting):\n${wish}\n`,
+    )
+    expect(await promptFor(srcLong, '   ')).not.toContain('Instructie van de gebruiker')
   })
 
-  // Scenario: Existing rules empty → prompt says "geen"
-  it('writes "geen" when there are no existing rules', async () => {
-    const fetchSpy = vi.fn<typeof fetch>().mockResolvedValue({ ok: false } as unknown as Response)
-    vi.stubGlobal('fetch', fetchSpy)
+  it('tells the AI how to refer to a source field with special characters', async () => {
+    expect(await promptFor(field({ path: 'zaak.zaak-type' }))).toContain('zaak.`zaak-type`')
+  })
 
-    const mappingsStore = useMappings()
-    const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
+  it('can write a value for a target without a source field', async () => {
+    const prompt = await promptFor(null, 'de datum van vandaag')
+    expect(prompt).toContain('Bronveld: geen')
+    expect(prompt).toContain('Standaardwaarde vereist')
+  })
 
+  it('tells the user when the API key is rejected', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }))
     const store = useTransformationSuggestions()
-    await store.generateSuggestion(mapping.id, srcLong, tgtShort, [])
+    await store.generateSuggestion('m1', srcLong, tgtShort, undefined)
+    expect(store.errors.m1).toContain('API-sleutel')
+  })
 
-    const body = JSON.parse(fetchSpy.mock.calls[0]![1]!.body as string) as {
-      messages: Array<{ content: string }>
-    }
-    expect(body.messages[0]!.content).toContain('- geen')
+  it('asks the AI to take over the current expression, as the answer replaces it', async () => {
+    const withCurrent = await promptFor(srcLong, '', '$uppercase(field)')
+    expect(withCurrent).toContain('Huidige expressie')
+    expect(withCurrent).toContain('$uppercase(field)')
+    expect(await promptFor(srcLong)).not.toContain('Huidige expressie')
   })
 
   // Scenario: The prompt and raw response are logged to console.log
@@ -130,7 +134,7 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
 
     const store = useTransformationSuggestions()
-    await store.generateSuggestion(mapping.id, srcLong, tgtShort, [])
+    await store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
 
     const loggedStrings = consoleSpy.mock.calls.map((args) => String(args[0]))
     expect(loggedStrings.some((s) => s.includes('[AI Suggestie]') && s.includes('Bronveld'))).toBe(
@@ -141,8 +145,8 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     )
   })
 
-  // Scenario: An invalid AI expression is silently discarded
-  it('does not add a rule when AI returns a syntactically invalid JSONata expression', async () => {
+  // Scenario: An invalid AI expression is refused with a message
+  it('shows an error when AI returns a syntactically invalid JSONata expression', async () => {
     const payload = JSON.stringify({
       expression: ')invalid(',
       label: 'bad',
@@ -154,13 +158,14 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
 
     const store = useTransformationSuggestions()
-    await store.generateSuggestion(mapping.id, srcLong, tgtShort, [])
+    await store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
 
-    expect(mappingsStore.mappings.find((m) => m.id === mapping.id)!.transformations).toHaveLength(0)
+    expect(store.proposals[mapping.id]).toBeUndefined()
+    expect(store.errors[mapping.id]).toBeTruthy()
   })
 
-  // Scenario: AI service unreachable — no error shown
-  it('does not add a rule and does not throw when the AI API is unreachable', async () => {
+  // Scenario: AI service unreachable
+  it('shows an error and does not throw when the AI API is unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network error')))
 
     const mappingsStore = useMappings()
@@ -168,12 +173,13 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
 
     const store = useTransformationSuggestions()
     await expect(
-      store.generateSuggestion(mapping.id, srcLong, tgtShort, []),
+      store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined),
     ).resolves.toBeUndefined()
-    expect(mappingsStore.mappings.find((m) => m.id === mapping.id)!.transformations).toHaveLength(0)
+    expect(store.proposals[mapping.id]).toBeUndefined()
+    expect(store.errors[mapping.id]).toBeTruthy()
   })
 
-  it('uses max_tokens 300 in the API request', async () => {
+  it('uses max_tokens 800 in the API request', async () => {
     const fetchSpy = vi.fn<typeof fetch>().mockResolvedValue({ ok: false } as unknown as Response)
     vi.stubGlobal('fetch', fetchSpy)
 
@@ -181,13 +187,13 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
 
     const store = useTransformationSuggestions()
-    await store.generateSuggestion(mapping.id, srcLong, tgtShort, [])
+    await store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
 
     const body = JSON.parse(fetchSpy.mock.calls[0]![1]!.body as string) as { max_tokens: number }
-    expect(body.max_tokens).toBe(300)
+    expect(body.max_tokens).toBe(800)
   })
 
-  it('does not add a rule when the AI response has no expression field', async () => {
+  it('shows an error when the AI response has no expression field', async () => {
     const payload = JSON.stringify({ label: 'no expr', explanation: 'x' })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeApiResponse(payload)))
 
@@ -195,12 +201,13 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
 
     const store = useTransformationSuggestions()
-    await store.generateSuggestion(mapping.id, srcLong, tgtShort, [])
+    await store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
 
-    expect(mappingsStore.mappings.find((m) => m.id === mapping.id)!.transformations).toHaveLength(0)
+    expect(store.proposals[mapping.id]).toBeUndefined()
+    expect(store.errors[mapping.id]).toBeTruthy()
   })
 
-  it('does not add a rule when the AI response is not valid JSON', async () => {
+  it('shows an error when the AI response is not valid JSON', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(makeApiResponse('Sure! Here is a great expression for you.')),
@@ -210,9 +217,10 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
 
     const store = useTransformationSuggestions()
-    await store.generateSuggestion(mapping.id, srcLong, tgtShort, [])
+    await store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
 
-    expect(mappingsStore.mappings.find((m) => m.id === mapping.id)!.transformations).toHaveLength(0)
+    expect(store.proposals[mapping.id]).toBeUndefined()
+    expect(store.errors[mapping.id]).toBeTruthy()
   })
 
   it('sets isLoading true while the request is in flight and false after', async () => {
@@ -224,7 +232,7 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
 
     const store = useTransformationSuggestions()
-    const gen = store.generateSuggestion(mapping.id, srcLong, tgtShort, [])
+    const gen = store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
 
     expect(store.isLoading).toBe(true)
 

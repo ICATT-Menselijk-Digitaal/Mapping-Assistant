@@ -11,12 +11,24 @@
  * SAME input reference on a no-op (e.g. an unknown id) so callers can skip the
  * write — avoiding a spurious dirty flag, persist, and dirty-gated sync conflict.
  */
-import type { FieldMapping, MismatchType, TransformationRule } from '@/types/mapping'
+import type {
+  ExpressionSolution,
+  FieldMapping,
+  MismatchType,
+  TransformationRule,
+} from '@/types/mapping'
 import type { Schema } from '@/domain/schema'
 import { qualifiedFieldId, splitFieldId } from '@/domain/targetSpecs'
 import type { ExportedFieldMapping } from '@/utils/exportSerializer'
 import { formatAmsterdamTime } from '@/utils/amsterdamTime'
-import { buildSolutionLabel } from '@/utils/mismatchExpressions'
+import {
+  buildDefaultValue,
+  buildOnTopOf,
+  buildSolutionExpression,
+  buildSolutionLabel,
+  buildWithFallback,
+} from '@/utils/mismatchExpressions'
+import { claimMismatches, expressionRules, resolvedMismatches, ruleTitle } from '@/domain/coupling'
 
 export interface CreateMappingInput {
   sourceFieldId: string
@@ -256,7 +268,11 @@ export function removeMappingsOfSource(list: readonly FieldMapping[]): FieldMapp
   return kept.length === list.length ? (list as FieldMapping[]) : kept
 }
 
-export function addRule(
+/**
+ * Set the coupling's expression, replacing the one it had: a coupling has one
+ * expression. The name of an alternative storage is no expression and stays.
+ */
+export function setRule(
   list: readonly FieldMapping[],
   mappingId: string,
   rule: Omit<TransformationRule, 'id'>,
@@ -264,9 +280,97 @@ export function addRule(
   if (!list.some((m) => m.id === mappingId)) return list as FieldMapping[]
   return list.map((m) =>
     m.id === mappingId
-      ? { ...m, transformations: [...m.transformations, { ...rule, id: crypto.randomUUID() }] }
+      ? {
+          ...m,
+          transformations: [
+            ...m.transformations.filter((r) => r.resolvesMismatch === 'missing-target'),
+            { ...rule, id: crypto.randomUUID() },
+          ],
+        }
       : m,
   )
+}
+
+/** Keep one of several expressions on an older coupling and drop the others. */
+export function keepRule(
+  list: readonly FieldMapping[],
+  mappingId: string,
+  ruleId: string,
+): FieldMapping[] {
+  const rule = list.find((m) => m.id === mappingId)?.transformations.find((r) => r.id === ruleId)
+  return rule ? setRule(list, mappingId, rule) : (list as FieldMapping[])
+}
+
+const SOLVES: Record<ExpressionSolution['type'], MismatchType> = {
+  truncate: 'truncate',
+  default: 'default',
+  cast: 'cast',
+  'date-format': 'date-format',
+  'static-value': 'missing-source',
+}
+
+/**
+ * Work the solution from an "Oplossen" dialog into the coupling's one
+ * expression, on top of what that already does. A no-op while the user still
+ * has to pick between several expressions.
+ */
+export function addSolution(
+  list: readonly FieldMapping[],
+  mappingId: string,
+  params: ExpressionSolution,
+  sourcePath?: string,
+): FieldMapping[] {
+  const mapping = list.find((m) => m.id === mappingId)
+  if (!mapping) return list as FieldMapping[]
+  const [current, ...others] = expressionRules(mapping)
+  if (others.length > 0) return list as FieldMapping[]
+
+  const type = SOLVES[params.type]
+  const expression = buildSolutionExpression(params, sourcePath)
+  const label = buildSolutionLabel(params)
+  // A static value ignores any input, so there is nothing to build on.
+  if (!current || type === 'missing-source') {
+    return setRule(list, mappingId, {
+      expression,
+      label,
+      source: 'mismatch-solution',
+      resolvesMismatch: type,
+      solutionParams: params,
+    })
+  }
+
+  const solved = resolvedMismatches(current)
+  const isOnlyDefault =
+    current.source === 'mismatch-solution' && solved.length === 1 && solved[0] === 'default'
+  const currentLabel = ruleTitle(current)
+  // A default already has the target's type, so a conversion goes before it.
+  const merged =
+    params.type === 'default'
+      ? {
+          expression: buildWithFallback(current.expression, buildDefaultValue(params)),
+          label: `${currentLabel} + ${label}`,
+        }
+      : isOnlyDefault
+        ? {
+            expression: buildWithFallback(
+              expression,
+              // An imported rule has no params; its whole expression ends in the default too.
+              current.solutionParams?.type === 'default'
+                ? buildDefaultValue(current.solutionParams)
+                : `(${current.expression})`,
+            ),
+            label: `${label} + ${currentLabel}`,
+          }
+        : {
+            expression: buildOnTopOf(current.expression, params),
+            label: `${currentLabel} + ${label}`,
+          }
+  return setRule(list, mappingId, {
+    ...merged,
+    source: current.source,
+    aiExplanation: current.aiExplanation,
+    ...claimMismatches([...solved, type]),
+  })
 }
 
 export function removeRule(

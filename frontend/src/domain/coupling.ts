@@ -1,5 +1,7 @@
 import type { SchemaField } from '@/types'
-import type { FieldMapping, MismatchType } from '@/types/mapping'
+import type { FieldMapping, MismatchType, TransformationRule } from '@/types/mapping'
+import { supportsCast } from '@/utils/mismatchExpressions'
+import { supportsStaticValue } from '@/utils/validateStaticValue'
 
 export type MappingSide = 'source' | 'target'
 
@@ -64,12 +66,15 @@ function detectMismatches(source: SchemaField, target: SchemaField): MismatchTyp
     mismatches.push('cast')
   }
 
-  // Note: no `date-format` mismatch is emitted for date → date. SchemaField
-  // only knows a field is a date (OpenAPI `format: date` / `date-time`, both
-  // ISO 8601) — it doesn't carry the concrete format string. Two ISO-shaped
-  // dates need no conversion by default. Bring this back when SchemaField
-  // starts carrying explicit format metadata that lets us detect a genuine
-  // format mismatch.
+  // Only when both notations are known: an older export without a spec doesn't
+  // say, and two ISO dates need no conversion by default.
+  if (
+    source.dateNotation !== undefined &&
+    target.dateNotation !== undefined &&
+    source.dateNotation !== target.dateNotation
+  ) {
+    mismatches.push('date-format')
+  }
 
   return mismatches
 }
@@ -125,14 +130,99 @@ export const ALTERNATIVE_STORAGE_REQUIRED_ANALYSIS: FieldPairAnalysis = {
   mismatches: ['missing-target'],
 }
 
+export const MISMATCH_LABELS: Record<MismatchType, string> = {
+  truncate: 'Maximale lengte overschreden',
+  default: 'Bronveld is optioneel, doelveld is verplicht',
+  cast: 'Type conversie vereist',
+  'date-format': 'Eén veld heeft een tijd, het andere niet',
+  'missing-source': 'Standaardwaarde vereist, geen bronveld beschikbaar',
+  'missing-target': 'Alternatieve opslag vereist, geen doelveld beschikbaar',
+}
+
+/** The label of a rule that has no better description than its own expression. */
+export function expressionLabel(expression: string): string {
+  return expression.length > 40 ? `${expression.slice(0, 37)}...` : expression
+}
+
+/**
+ * What to call a rule in the UI. The label of an own expression is a cut-off
+ * copy of that expression, which is shown in full anyway.
+ */
+export function ruleTitle(rule: Pick<TransformationRule, 'label' | 'expression'>): string {
+  return rule.label === expressionLabel(rule.expression) ? 'Eigen expressie' : rule.label
+}
+
+/** The coupling's expressions; a storage name (missing-target) isn't one. */
+export function expressionRules(
+  mapping: Pick<FieldMapping, 'transformations'>,
+): TransformationRule[] {
+  return mapping.transformations.filter((r) => r.resolvesMismatch !== 'missing-target')
+}
+
+/**
+ * True for a coupling from before the one-expression rule that still has
+ * several. How they combine was never defined, so the user has to pick one.
+ */
+export function hasMultipleExpressions(mapping: Pick<FieldMapping, 'transformations'>): boolean {
+  return expressionRules(mapping).length > 1
+}
+
+/** The rule fields that say it resolves all of `types`. */
+export function claimMismatches(
+  types: readonly MismatchType[],
+): Pick<TransformationRule, 'resolvesMismatch' | 'alsoResolves'> {
+  const [first, ...rest] = types
+  return { resolvesMismatch: first, alsoResolves: rest.length > 0 ? rest : undefined }
+}
+
+/** Every problem `rule` resolves. */
+export function resolvedMismatches(
+  rule: Pick<TransformationRule, 'resolvesMismatch' | 'alsoResolves'>,
+): MismatchType[] {
+  return rule.resolvesMismatch ? [rule.resolvesMismatch, ...(rule.alsoResolves ?? [])] : []
+}
+
+/**
+ * Whether MAP can write a correct rule for this problem itself, so the UI may
+ * offer "Oplossen". When it can't, AI or an own expression is the way out.
+ */
+export function canSolveAutomatically(
+  type: MismatchType,
+  source: SchemaField | null,
+  target: SchemaField | null,
+  mapping: Pick<FieldMapping, 'transformations'>,
+): boolean {
+  switch (type) {
+    case 'missing-target':
+      return source !== null
+    case 'missing-source':
+      return target !== null && supportsStaticValue(target.dataType)
+    case 'truncate':
+      return source !== null && target !== null
+    case 'cast':
+      return source !== null && target !== null && supportsCast(source.dataType, target.dataType)
+    case 'default':
+      // A default alone would pass on the unconverted source value, so the
+      // conversion must be possible too (or already be taken care of).
+      return (
+        source !== null &&
+        target !== null &&
+        supportsStaticValue(target.dataType) &&
+        (!detectMismatches(source, target).includes('cast') ||
+          supportsCast(source.dataType, target.dataType) ||
+          isMismatchResolved('cast', mapping))
+      )
+    case 'date-format':
+      return source !== null && target !== null
+  }
+}
+
 /**
  * Whether `type` is resolved *automatically* — by a transformation rule with
- * a non-empty expression that claims it. A freeform JSONata expression added
- * without going through a mismatch-solution dialog (`source: 'manual'`, no
- * `resolvesMismatch`) never counts — including for `missing-source` (Feature
- * #163 AC: adding an expression to a source-less coupling through the
- * generic expression editor does not by itself resolve the problem; only the
- * "Oplossen" dialog's typed static value, or manual acknowledgement, does).
+ * a non-empty expression that claims it. An AI rule or own expression claims
+ * a problem only when the user says so on saving: MAP can't tell what a
+ * freeform expression does (Feature #163 AC: adding one to a source-less
+ * coupling does not by itself resolve the problem).
  *
  * Deliberately excludes manual acknowledgement: callers that need full
  * resolution semantics (automatic OR manual) use `isResolved`. The
@@ -145,7 +235,7 @@ export function isMismatchResolved(
   mapping: Pick<FieldMapping, 'transformations'>,
 ): boolean {
   return mapping.transformations.some(
-    (r) => r.resolvesMismatch === type && r.expression.trim() !== '',
+    (r) => resolvedMismatches(r).includes(type) && r.expression.trim() !== '',
   )
 }
 
@@ -153,13 +243,14 @@ export function isMismatchResolved(
  * True when every mismatch surfaced by `analyze` (or
  * `DEFAULT_VALUE_REQUIRED_ANALYSIS` for a source-less coupling) is resolved
  * on `mapping` — automatically or by manual acknowledgement. An incompatible
- * pair is never resolved — no rule reconciles a fundamental type clash.
+ * pair is never resolved — no rule reconciles a fundamental type clash. Nor is
+ * a coupling with several expressions: it isn't clear which one applies.
  */
 export function isResolved(
   analysis: FieldPairAnalysis,
   mapping: Pick<FieldMapping, 'transformations' | 'manuallyResolvedMismatches'>,
 ): boolean {
-  if (analysis.status === 'incompatible') return false
+  if (analysis.status === 'incompatible' || hasMultipleExpressions(mapping)) return false
   const manuallyResolved = mapping.manuallyResolvedMismatches ?? []
   return analysis.mismatches.every(
     (type) => isMismatchResolved(type, mapping) || manuallyResolved.includes(type),

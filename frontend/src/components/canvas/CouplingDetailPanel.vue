@@ -1,29 +1,36 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { Schema } from '@/domain/schema'
 import { specOfField } from '@/domain/targetSpecs'
 import { useMappings } from '@/composables/useMappings'
-import { useTransformationSuggestions } from '@/composables/useTransformationSuggestions'
 import {
   analyze,
+  canSolveAutomatically,
+  claimMismatches,
+  expressionLabel,
+  expressionRules,
   isMismatchResolved,
   isResolved,
   ALTERNATIVE_STORAGE_REQUIRED_ANALYSIS,
   DEFAULT_VALUE_REQUIRED_ANALYSIS,
+  MISMATCH_LABELS,
+  resolvedMismatches,
 } from '@/domain/coupling'
-import { ALTERNATIVE_STORAGE_BADGE, fieldTypeBadge } from '@/utils/fieldTypeBadge'
+import { dataTypeLabel } from '@/utils/fieldTypeBadge'
 import { formatRelativeTime } from '@/utils/formatRelativeTime'
 import { parseAmsterdamTime } from '@/utils/amsterdamTime'
 import { alternativeStorageName, MAX_COMMENT_LENGTH } from '@/domain/mappingOps'
-import { supportsStaticValue } from '@/utils/validateStaticValue'
+import { jsonataPath } from '@/utils/jsonataExpression'
+import type { SchemaField } from '@/types'
 import type { MismatchType } from '@/types/mapping'
 import TransformationRuleList from './TransformationRuleList.vue'
 import MismatchCard from './MismatchCard.vue'
+import SolveStep from './SolveStep.vue'
+import AiRuleStep from './AiRuleStep.vue'
+import ExpressionEditor from './ExpressionEditor.vue'
 import TruncationDialog from './TruncationDialog.vue'
 import DefaultValueDialog from './DefaultValueDialog.vue'
 import CastConfirmDialog from './CastConfirmDialog.vue'
-import DateFormatDialog from './DateFormatDialog.vue'
-import StaticValueDialog from './StaticValueDialog.vue'
 import AlternativeStorageDialog from './AlternativeStorageDialog.vue'
 import FieldPath from './FieldPath.vue'
 import SpecBadge from './SpecBadge.vue'
@@ -34,8 +41,6 @@ const props = defineProps<{
 }>()
 
 const store = useMappings()
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const suggestionsStore = useTransformationSuggestions() as any
 
 const selectedMapping = computed(() =>
   store.selectedMappingId
@@ -102,28 +107,11 @@ const isAnalysisResolved = computed(() =>
 
 const incompatibilityReason = computed(() =>
   sourceField.value && targetField.value && analysis.value?.status === 'incompatible'
-    ? `${sourceField.value.dataType} kan niet worden omgezet naar ${targetField.value.dataType}`
+    ? `Een ${dataTypeLabel(sourceField.value.dataType)} kan niet worden omgezet naar een ${dataTypeLabel(targetField.value.dataType)}.`
     : null,
 )
 
 const detectedMismatches = computed((): MismatchType[] => analysis.value?.mismatches ?? [])
-
-function mismatchLabel(type: MismatchType): string {
-  switch (type) {
-    case 'truncate':
-      return 'Maximale lengte overschreden'
-    case 'default':
-      return 'Bronveld is optioneel, doelveld is verplicht'
-    case 'cast':
-      return 'Type conversie vereist'
-    case 'date-format':
-      return 'Datumformaat conversie'
-    case 'missing-source':
-      return 'Standaardwaarde vereist, geen bronveld beschikbaar'
-    case 'missing-target':
-      return 'Alternatieve opslag vereist, geen doelveld beschikbaar'
-  }
-}
 
 function isMismatchResolvedForMapping(type: MismatchType): boolean {
   return selectedMapping.value ? isMismatchResolved(type, selectedMapping.value) : false
@@ -133,13 +121,81 @@ function isMismatchManuallyResolvedForMapping(type: MismatchType): boolean {
   return selectedMapping.value?.manuallyResolvedMismatches?.includes(type) ?? false
 }
 
-// The missing-source card only offers "Oplossen" for a target type a static
-// value can be validated against — object/array targets are resolved via a
-// literal JSON value in the JSONata expression editor instead (Feature #163
-// edge case), which the Transformatieregels section already covers.
 function isMismatchSolvable(type: MismatchType): boolean {
-  if (type !== 'missing-source') return true
-  return !!targetField.value && supportsStaticValue(targetField.value.dataType)
+  return (
+    !!selectedMapping.value &&
+    canSolveAutomatically(type, sourceField.value, targetField.value, selectedMapping.value)
+  )
+}
+
+const openMismatches = computed(() =>
+  detectedMismatches.value.filter(
+    (type) => !isMismatchResolvedForMapping(type) && !isMismatchManuallyResolvedForMapping(type),
+  ),
+)
+
+const rules = computed(() => (selectedMapping.value ? expressionRules(selectedMapping.value) : []))
+// Only possible on a coupling from before the one-expression rule. The steps
+// all work on the one expression, so they wait until the user has picked it.
+const mustPickRule = computed(() => rules.value.length > 1)
+const currentRule = computed(() => (mustPickRule.value ? undefined : rules.value[0]))
+
+// What the expression can be said to solve. Not missing-target: that needs a
+// storage name, which an expression doesn't give.
+const claimableMismatches = computed(() =>
+  detectedMismatches.value.filter(
+    (type) => type !== 'missing-target' && !isMismatchManuallyResolvedForMapping(type),
+  ),
+)
+
+function fieldSummary(field: SchemaField): string {
+  const parts = [dataTypeLabel(field.dataType, field.dateNotation)]
+  if (field.dataType === 'string' && field.maxLength) parts.push(`max. ${field.maxLength} tekens`)
+  parts.push(field.required ? 'verplicht' : 'optioneel')
+  return parts.join(', ')
+}
+
+const sourceReference = computed(() =>
+  sourceField.value ? jsonataPath(sourceField.value.path) : undefined,
+)
+
+// Steps 2 and 3 start collapsed. Step 2 opens by itself when step 1 can't
+// solve an open problem, as that is then where to go next.
+const isAiStepOpen = ref(false)
+const isManualStepOpen = ref(false)
+const manualResets = ref(0)
+// Starts over with the current expression whenever that changes, so a stale
+// draft can't overwrite it.
+const manualEditorKey = computed(() => `${currentRule.value?.id}:${manualResets.value}`)
+const manualStep = ref<HTMLElement | null>(null)
+
+async function editRule() {
+  isManualStepOpen.value = true
+  await nextTick()
+  manualStep.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+}
+
+function closeManualEditor() {
+  isManualStepOpen.value = false
+  manualResets.value++
+}
+
+function saveExpression({
+  expression,
+  resolves,
+}: {
+  expression: string
+  resolves: MismatchType[]
+}) {
+  if (!selectedMapping.value) return
+  // The label, explanation and dialog input describe the old expression, so
+  // they only stay when just the ticked problems changed.
+  const base =
+    currentRule.value?.expression === expression
+      ? currentRule.value
+      : { expression, label: expressionLabel(expression), source: 'manual' as const }
+  store.setTransformationRule(selectedMapping.value.id, { ...base, ...claimMismatches(resolves) })
+  closeManualEditor()
 }
 
 const activeDialog = ref<MismatchType | null>(null)
@@ -152,32 +208,29 @@ function closeDialog() {
   activeDialog.value = null
 }
 
-async function requestAiSuggestion() {
-  if (!selectedMapping.value || !sourceField.value || !targetField.value) return
-  await suggestionsStore.generateSuggestion(
-    selectedMapping.value.id,
-    sourceField.value,
-    targetField.value,
-    selectedMapping.value.transformations,
-    targetSpec.value?.name,
-  )
-}
-
 const isEditingComment = ref(false)
 const commentDraft = ref('')
 const commentMenuOpen = ref(false)
 const isConfirmingCommentRemoval = ref(false)
 
-// Reset any in-progress comment edit or open mismatch dialog when the
-// selected Koppeling changes, so leftover draft input from one mapping never
-// leaks into another.
-watch(selectedMapping, () => {
-  activeDialog.value = null
-  isEditingComment.value = false
-  commentMenuOpen.value = false
-  commentDraft.value = ''
-  isConfirmingCommentRemoval.value = false
-})
+// Reset any in-progress comment edit or open mismatch dialog when another
+// Koppeling is selected, so leftover draft input from one mapping never leaks
+// into another. Watches the id: every edit to the same Koppeling gives a new
+// object, and must not wipe what is being typed elsewhere in the panel.
+watch(
+  () => selectedMapping.value?.id,
+  () => {
+    activeDialog.value = null
+    isEditingComment.value = false
+    commentMenuOpen.value = false
+    commentDraft.value = ''
+    isConfirmingCommentRemoval.value = false
+    isManualStepOpen.value = false
+    isAiStepOpen.value =
+      targetField.value !== null && openMismatches.value.some((type) => !isMismatchSolvable(type))
+  },
+  { immediate: true },
+)
 
 function startAddComment() {
   commentDraft.value = ''
@@ -231,244 +284,242 @@ function cancelRemoveComment() {
     data-testid="coupling-detail-panel"
   >
     <!-- Header -->
-    <div class="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between shrink-0">
-      <span class="text-sm font-medium text-slate-700">Koppelingsdetail</span>
+    <div class="px-4 py-2.5 border-b border-slate-200 flex items-center gap-2 shrink-0">
       <button
-        class="text-slate-400 hover:text-slate-600 transition-colors leading-none focus:ring-2 focus:ring-offset-1 focus:ring-slate-400 rounded"
+        type="button"
+        class="-ml-1 px-1 text-lg leading-none text-slate-500 hover:text-slate-800 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         data-testid="detail-close"
-        aria-label="Close coupling detail"
+        aria-label="Terug naar het overzicht"
+        title="Terug naar het overzicht"
         @click="store.selectMapping(null)"
       >
-        ×
+        ←
       </button>
+      <span class="text-sm font-medium text-slate-700">Koppelingsdetail</span>
     </div>
 
     <!-- Scrollable body -->
     <div class="overflow-y-auto min-h-0 flex-1">
-      <!-- Source field -->
-      <div class="px-4 pt-4 pb-2" data-testid="detail-source-field">
-        <p class="text-[11px] uppercase tracking-wide text-slate-400 mb-1">Bronveld</p>
-        <div v-if="sourceField" class="flex items-center gap-2">
-          <span
-            class="font-mono text-sm text-[color:var(--color-source)] flex-1 min-w-0 break-words hyphens-none"
+      <!-- The two fields -->
+      <dl class="px-4 py-3">
+        <div
+          class="rounded border border-l-4 border-slate-200 border-l-[color:var(--color-source)] px-3 py-2"
+          data-testid="detail-source-field"
+        >
+          <dt class="text-xs font-semibold text-[color:var(--color-source)]">Van: bronveld</dt>
+          <dd v-if="sourceField">
+            <span class="block font-mono text-sm text-slate-800 break-words hyphens-none">
+              <FieldPath :path="sourceField.path" />
+            </span>
+            <span class="text-xs text-slate-500">{{ fieldSummary(sourceField) }}</span>
+          </dd>
+          <dd
+            v-else-if="isDefaultValueCoupling"
+            class="text-sm text-slate-500"
+            data-testid="detail-source-dash"
           >
-            <FieldPath :path="sourceField.path" />
-          </span>
-          <span
-            :class="[
-              'shrink-0 text-[11px] leading-none px-1.5 py-0.5 rounded font-medium',
-              fieldTypeBadge(sourceField.dataType).bg,
-              fieldTypeBadge(sourceField.dataType).text,
-            ]"
-          >
-            {{ fieldTypeBadge(sourceField.dataType).label }}
-          </span>
-          <span
-            v-if="sourceField.required"
-            class="shrink-0 bg-rose-50 text-rose-600 text-[10px] rounded px-1 font-medium"
-            >REQ</span
-          >
+            —
+          </dd>
+          <dd v-else class="text-sm text-amber-700">Bronveld ontbreekt</dd>
         </div>
-        <p
-          v-else-if="isDefaultValueCoupling"
-          class="text-sm text-slate-400"
-          data-testid="detail-source-dash"
+        <div class="py-0.5 pl-3 text-sm leading-5 text-slate-400" aria-hidden="true">↓</div>
+        <div
+          class="rounded border border-l-4 border-slate-200 border-l-[color:var(--color-destination)] px-3 py-2"
+          data-testid="detail-target-field"
         >
-          —
-        </p>
-        <p v-else class="text-sm text-amber-700">Bronveld ontbreekt</p>
-        <p
-          v-if="sourceField?.dataType === 'string' && sourceField.maxLength"
-          class="text-[11px] text-slate-400 mt-0.5"
-        >
-          max. {{ sourceField.maxLength }}
-        </p>
-      </div>
+          <dt
+            class="flex items-center gap-2 text-xs font-semibold text-[color:var(--color-destination)]"
+          >
+            Naar: doelveld
+            <SpecBadge v-if="targetSpec" :spec="targetSpec" />
+          </dt>
+          <dd v-if="targetField">
+            <span class="block font-mono text-sm text-slate-800 break-words hyphens-none">
+              <FieldPath :path="targetField.path" />
+            </span>
+            <span class="text-xs text-slate-500">{{ fieldSummary(targetField) }}</span>
+          </dd>
+          <dd v-else-if="isAlternativeStorageCoupling && alternativeStorage">
+            <span
+              class="block break-words text-sm text-slate-800"
+              :title="`Alternatieve opslag: ${alternativeStorage}`"
+              data-testid="detail-target-storage"
+              >{{ alternativeStorage }}</span
+            >
+            <span class="text-xs text-slate-500">alternatieve opslag</span>
+          </dd>
+          <dd
+            v-else-if="isAlternativeStorageCoupling"
+            class="text-sm text-slate-500"
+            data-testid="detail-target-dash"
+          >
+            —
+          </dd>
+          <dd v-else class="text-sm text-amber-700">Doelveld ontbreekt</dd>
+        </div>
+      </dl>
 
-      <!-- Arrow separator -->
-      <div class="px-4 py-1 text-center text-slate-300 text-xs">→</div>
-
-      <!-- Target field -->
-      <div class="px-4 pt-2 pb-4" data-testid="detail-target-field">
-        <div class="flex items-center gap-2 mb-1">
-          <p class="text-[11px] uppercase tracking-wide text-slate-400 shrink-0">Doelveld</p>
-          <SpecBadge v-if="targetSpec" :spec="targetSpec" />
-        </div>
-        <div v-if="targetField" class="flex items-center gap-2">
-          <span
-            class="font-mono text-sm text-[color:var(--color-destination)] flex-1 min-w-0 break-words hyphens-none"
-          >
-            <FieldPath :path="targetField.path" />
-          </span>
-          <span
-            :class="[
-              'shrink-0 text-[11px] leading-none px-1.5 py-0.5 rounded font-medium',
-              fieldTypeBadge(targetField.dataType).bg,
-              fieldTypeBadge(targetField.dataType).text,
-            ]"
-          >
-            {{ fieldTypeBadge(targetField.dataType).label }}
-          </span>
-          <span
-            v-if="targetField.required"
-            class="shrink-0 bg-rose-50 text-rose-600 text-[10px] rounded px-1 font-medium"
-            >REQ</span
-          >
-        </div>
-        <div v-else-if="isAlternativeStorageCoupling && alternativeStorage">
-          <span
-            :class="[
-              'inline-block max-w-full truncate text-[11px] leading-none px-1.5 py-0.5 rounded font-medium',
-              ALTERNATIVE_STORAGE_BADGE.bg,
-              ALTERNATIVE_STORAGE_BADGE.text,
-            ]"
-            :title="`Alternatieve opslag: ${alternativeStorage}`"
-            data-testid="detail-target-storage"
-            >{{ alternativeStorage }}</span
-          >
-        </div>
-        <p
-          v-else-if="isAlternativeStorageCoupling"
-          class="text-sm text-slate-400"
-          data-testid="detail-target-dash"
-        >
-          —
-        </p>
-        <p v-else class="text-sm text-amber-700">Doelveld ontbreekt</p>
-        <p
-          v-if="targetField?.dataType === 'string' && targetField.maxLength"
-          class="text-[11px] text-slate-400 mt-0.5"
-        >
-          max. {{ targetField.maxLength }}
-        </p>
-      </div>
-
-      <!-- Validation badge -->
+      <!-- Status: the only coloured block in the panel -->
       <div
         v-if="hasBothSides"
         class="mx-4 mb-3 rounded px-3 py-2 text-sm"
         :class="{
-          'bg-emerald-50 text-emerald-700':
-            validationStatus === 'compatible' ||
+          'bg-emerald-50 text-emerald-800':
+            (validationStatus === 'compatible' && !mustPickRule) ||
             (validationStatus === 'constrained' && isAnalysisResolved),
-          'bg-amber-50 text-amber-700': validationStatus === 'constrained' && !isAnalysisResolved,
-          'bg-red-50 text-red-700': validationStatus === 'incompatible',
+          'bg-amber-50 text-amber-800':
+            validationStatus !== 'incompatible' && (mustPickRule || !isAnalysisResolved),
+          'bg-red-50 text-red-800': validationStatus === 'incompatible',
         }"
         role="status"
         data-testid="detail-validation-section"
       >
-        <template v-if="validationStatus === 'compatible'">
-          <span class="font-medium">✓ Koppeling is compatibel.</span>
+        <template v-if="mustPickRule && validationStatus !== 'incompatible'">
+          ⚠ Kies welke transformatieregel je wilt houden
+        </template>
+        <template v-else-if="validationStatus === 'compatible'">
+          ✓ Koppeling is compatibel. Je hoeft niets te doen.
         </template>
         <template v-else-if="validationStatus === 'constrained' && isAnalysisResolved">
-          <span class="font-medium">✓ Alle problemen opgelost</span>
+          ✓ Alle problemen opgelost
         </template>
         <template v-else-if="validationStatus === 'incompatible'">
-          <span class="font-medium">✕ {{ incompatibilityReason }}</span>
+          ✕ {{ incompatibilityReason }}
           <p class="mt-1 text-xs" data-testid="remap-note">
             Deze koppeling moet opnieuw worden gemaakt.
           </p>
         </template>
         <template v-else>
-          <span class="font-medium">⚠ Transformatie vereist</span>
+          ⚠ Transformatie vereist: nog {{ openMismatches.length }}
+          {{ openMismatches.length === 1 ? 'probleem' : 'problemen' }} op te lossen
         </template>
       </div>
 
-      <!-- Transformatieregels section -->
-      <div v-if="hasBothSides" class="mx-4 mb-3">
-        <p class="text-[11px] uppercase tracking-wide text-slate-400 mb-1.5">Transformatieregels</p>
+      <!-- The ways to solve it, in the preferred order -->
+      <ol
+        v-if="hasBothSides && !mustPickRule"
+        :key="selectedMapping.id"
+        class="mx-4 mb-4 list-none rounded border border-slate-200 px-3"
+        aria-label="Stappen om de koppeling op te lossen"
+      >
+        <SolveStep :number="1" title="Gedetecteerde problemen" :collapsible="false">
+          <div v-if="detectedMismatches.length > 0" class="space-y-1.5">
+            <MismatchCard
+              v-for="type in detectedMismatches"
+              :key="type"
+              :type="type"
+              :resolved="isMismatchResolvedForMapping(type)"
+              :manually-resolved="isMismatchManuallyResolvedForMapping(type)"
+              :label="MISMATCH_LABELS[type]"
+              :solvable="isMismatchSolvable(type)"
+              :manually-resolvable="type !== 'missing-target'"
+              :solving="activeDialog === type"
+              @solve="openDialog(type)"
+              @toggle-manual-resolution="
+                store.toggleManualMismatchResolution(selectedMapping!.id, type)
+              "
+            >
+              <div
+                v-if="activeDialog === type"
+                class="-mx-3 -mb-2 mt-2 border-t border-slate-200 bg-slate-50"
+                data-testid="dialog-container"
+              >
+                <AlternativeStorageDialog
+                  v-if="type === 'missing-target' && sourceField"
+                  :mapping-id="selectedMapping.id"
+                  :source-path="sourceField.path"
+                  @close="closeDialog"
+                />
+                <DefaultValueDialog
+                  v-else-if="(type === 'missing-source' || type === 'default') && targetField"
+                  :mapping-id="selectedMapping.id"
+                  :source-path="sourceField?.path"
+                  :target-field="targetField"
+                  @close="closeDialog"
+                />
+                <TruncationDialog
+                  v-else-if="type === 'truncate' && sourceField && targetField"
+                  :mapping-id="selectedMapping.id"
+                  :source-path="sourceField.path"
+                  :target-max-length="targetField.maxLength"
+                  @close="closeDialog"
+                />
+                <CastConfirmDialog
+                  v-else-if="
+                    (type === 'cast' || type === 'date-format') && sourceField && targetField
+                  "
+                  :mapping-id="selectedMapping.id"
+                  :source-field="sourceField"
+                  :target-field="targetField"
+                  @close="closeDialog"
+                />
+              </div>
+            </MismatchCard>
+          </div>
+          <p v-else class="text-xs text-slate-600">
+            {{
+              validationStatus === 'incompatible'
+                ? 'Hier is geen automatische oplossing voor.'
+                : 'Geen problemen gevonden.'
+            }}
+          </p>
+        </SolveStep>
+
+        <!-- Not for a target-less coupling: there is nothing to convert to. -->
+        <SolveStep
+          v-if="targetField"
+          :number="2"
+          title="Laat AI een regel maken"
+          :open="isAiStepOpen"
+          toggle-testid="ai-step-toggle"
+          @toggle="isAiStepOpen = !isAiStepOpen"
+        >
+          <AiRuleStep
+            :mapping="selectedMapping"
+            :source-field="sourceField"
+            :target-field="targetField"
+            :target-api="targetSpec?.name"
+            :current-rule="currentRule"
+            :problems="claimableMismatches"
+          />
+        </SolveStep>
+
+        <SolveStep
+          :number="targetField ? 3 : 2"
+          :title="currentRule ? 'Pas de expressie zelf aan' : 'Schrijf zelf een expressie'"
+          :open="isManualStepOpen"
+          toggle-testid="add-expression-btn"
+          @toggle="isManualStepOpen = !isManualStepOpen"
+        >
+          <div ref="manualStep">
+            <ExpressionEditor
+              :key="manualEditorKey"
+              :initial="currentRule?.expression"
+              :source-reference="sourceReference"
+              :problems="claimableMismatches"
+              :initial-resolves="currentRule ? resolvedMismatches(currentRule) : []"
+              @save="saveExpression"
+              @cancel="closeManualEditor"
+            />
+          </div>
+        </SolveStep>
+      </ol>
+
+      <!-- The result of the steps above -->
+      <div v-if="hasBothSides" class="mx-4 mb-4">
+        <p class="mb-1.5 text-sm font-medium text-slate-800">Transformatieregel</p>
         <TransformationRuleList
+          :key="selectedMapping.id"
           :rules="selectedMapping.transformations"
           :mapping-id="selectedMapping.id"
+          :must-pick="mustPickRule"
+          @edit="editRule"
         />
-      </div>
-
-      <!-- Gedetecteerde problemen section -->
-      <div v-if="hasBothSides && detectedMismatches.length > 0" class="mx-4 mb-3">
-        <p class="text-[11px] uppercase tracking-wide text-slate-400 mb-1.5">
-          Gedetecteerde problemen
-        </p>
-        <div class="space-y-1.5">
-          <MismatchCard
-            v-for="type in detectedMismatches"
-            :key="type"
-            :type="type"
-            :resolved="isMismatchResolvedForMapping(type)"
-            :manually-resolved="isMismatchManuallyResolvedForMapping(type)"
-            :label="mismatchLabel(type)"
-            :solvable="isMismatchSolvable(type)"
-            :manually-resolvable="type !== 'missing-target'"
-            @solve="openDialog(type)"
-            @toggle-manual-resolution="
-              store.toggleManualMismatchResolution(selectedMapping!.id, type)
-            "
-          />
-        </div>
-      </div>
-
-      <!-- Active dialog (reachable via the mismatches section; missing-source
-      is the only type reachable without a sourceField, missing-target the
-      only one without a targetField) -->
-      <div
-        v-if="activeDialog && hasBothSides"
-        class="mx-4 mb-3 border border-slate-200 rounded"
-        data-testid="dialog-container"
-      >
-        <AlternativeStorageDialog
-          v-if="activeDialog === 'missing-target' && sourceField"
-          :mapping-id="selectedMapping.id"
-          :source-path="sourceField.path"
-          @close="closeDialog"
-        />
-        <StaticValueDialog
-          v-else-if="activeDialog === 'missing-source' && targetField"
-          :mapping-id="selectedMapping.id"
-          :target-field="targetField"
-          @close="closeDialog"
-        />
-        <TruncationDialog
-          v-else-if="activeDialog === 'truncate' && sourceField && targetField"
-          :mapping-id="selectedMapping.id"
-          :source-path="sourceField.path"
-          :target-max-length="targetField.maxLength"
-          @close="closeDialog"
-        />
-        <DefaultValueDialog
-          v-else-if="activeDialog === 'default' && sourceField"
-          :mapping-id="selectedMapping.id"
-          :source-path="sourceField.path"
-          @close="closeDialog"
-        />
-        <CastConfirmDialog
-          v-else-if="activeDialog === 'cast' && sourceField && targetField"
-          :mapping-id="selectedMapping.id"
-          :source-path="sourceField.path"
-          :from-type="sourceField.dataType"
-          :to-type="targetField.dataType"
-          @close="closeDialog"
-        />
-        <DateFormatDialog
-          v-else-if="activeDialog === 'date-format' && sourceField"
-          :mapping-id="selectedMapping.id"
-          :source-path="sourceField.path"
-          @close="closeDialog"
-        />
-      </div>
-
-      <!-- AI Suggestie button -->
-      <div v-if="sourceField && targetField" class="mx-4 mb-4">
-        <button
-          class="w-full text-xs border border-violet-300 text-violet-700 rounded px-3 py-1.5 hover:bg-violet-50"
-          data-testid="ai-suggestion-btn"
-          @click="requestAiSuggestion"
-        >
-          AI Suggestie
-        </button>
       </div>
 
       <!-- Opmerking section -->
       <div class="mx-4 mb-4" data-testid="opmerking-section">
-        <p class="text-[11px] uppercase tracking-wide text-slate-400 mb-1.5">Opmerking</p>
+        <p class="mb-1.5 text-sm font-medium text-slate-800">Opmerking</p>
 
         <button
           v-if="!selectedMapping.comment && !isEditingComment"
@@ -484,7 +535,7 @@ function cancelRemoveComment() {
             v-model="commentDraft"
             :maxlength="MAX_COMMENT_LENGTH"
             rows="10"
-            class="w-full text-sm border border-slate-300 rounded px-2 py-1.5 focus:outline-none focus:border-indigo-400 resize-none"
+            class="w-full text-sm border border-slate-300 rounded px-2 py-1.5 focus:outline-none focus:border-blue-500 resize-none"
             data-testid="opmerking-textarea"
           />
           <p
@@ -503,7 +554,7 @@ function cancelRemoveComment() {
               Annuleren
             </button>
             <button
-              class="px-3 py-1 text-xs text-white bg-indigo-600 hover:bg-indigo-700 rounded disabled:bg-slate-300 disabled:cursor-not-allowed"
+              class="px-3 py-1 text-xs text-white bg-blue-600 hover:bg-blue-700 rounded disabled:bg-slate-300 disabled:cursor-not-allowed"
               data-testid="opmerking-save-button"
               :disabled="!canSaveComment"
               @click="saveComment"

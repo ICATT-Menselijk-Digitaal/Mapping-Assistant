@@ -116,4 +116,17 @@ describe('validateStaticValue', () => {
     expect(validateStaticValue('1e10', 'number').valid).toBe(true)
     expect(validateStaticValue('1.5e-3', 'number').valid).toBe(true)
   })
+
+  it.each([
+    ['date-time', '2026-12-29T09:30:00Z', true],
+    ['date-time', '2026-12-29T09:30:00+01:00', true],
+    ['date-time', '2026-12-29', false],
+    ['date-time', '2026-12-29T09:30:00', false], // no time zone
+    ['date-time', '2026-12-29T25:00:00Z', false],
+    ['date-time', '2026-02-30T09:30:00Z', false],
+    ['date', '2026-12-29', true],
+    ['date', '2026-12-29T09:30:00Z', false],
+  ] as const)('for a %s field, %s is valid: %s', (dateNotation, value, valid) => {
+    expect(validateStaticValue(value, 'date', { dateNotation }).valid).toBe(valid)
+  })
 })

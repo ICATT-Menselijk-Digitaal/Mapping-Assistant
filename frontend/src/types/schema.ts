@@ -1,5 +1,8 @@
 export type DataType = 'string' | 'number' | 'boolean' | 'date' | 'object' | 'array' | 'unknown'
 
+/** How a date is written: 2026-12-29 (`date`) or 2026-12-29T09:30:00Z (`date-time`). */
+export type DateNotation = 'date' | 'date-time'
+
 export interface SchemaField {
   id: string
   name: string
@@ -7,6 +10,9 @@ export interface SchemaField {
   dataType: DataType
   required: boolean
   maxLength?: number
+  // The OpenAPI `format` of a date field. Absent on fields from an older export
+  // that carried no spec: then the notation is unknown.
+  dateNotation?: DateNotation
   description?: string
   // Allowed values when the OpenAPI property declares `enum`. Presence of a
   // non-empty array is what marks a field as enum-typed; dataType stays the

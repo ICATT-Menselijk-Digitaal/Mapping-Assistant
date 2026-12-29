@@ -62,11 +62,14 @@ export function useTargetSpecs() {
   }
 
   function loadFromFile(file: File): Promise<void> {
-    return loadWith(async () => parseSpecContent(await file.text()), 'Kon bestand niet verwerken')
+    return loadWith(
+      async () => parseSpecContent(await file.text(), 'target'),
+      'Kon bestand niet verwerken',
+    )
   }
 
   function loadFromUrl(url: string): Promise<void> {
-    return loadWith(() => fetchSpec(url), 'Kon URL niet ophalen')
+    return loadWith(() => fetchSpec(url, 'target'), 'Kon URL niet ophalen')
   }
 
   /** Remove a spec together with everything that refers to its fields. */

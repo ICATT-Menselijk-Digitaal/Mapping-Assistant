@@ -132,7 +132,8 @@ async function fetchSchema(
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Fetching ${url} failed (${response.status})`)
   const spec = yaml.load(await response.text())
-  return parseOpenApiSchemaFiltered(spec, schemasByOperation(spec, method, role).names)
+  const { names, inlineSchemas } = schemasByOperation(spec, method, role)
+  return parseOpenApiSchemaFiltered(spec, names, inlineSchemas)
 }
 
 function toTargetSpec(schema: Schema): TargetSpec {

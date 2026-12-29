@@ -2,6 +2,8 @@
 
 Mapping Assistant helpt functioneel beheerders bij gemeenten om veld-voor-veld koppelingen te maken tussen bron- en doelsystemen, inclusief datatransformaties. AI-suggesties voor zowel koppelingen als transformaties binnen een koppeling versnellen het koppelproces; iedere suggestie wordt door de beheerder gecontroleerd en bevestigd voordat deze wordt toegepast.
 
+**Wil je met Mapping Assistant werken? Lees de [handleiding](docs/handleiding/README.md).**
+
 Zie [docs/steering/VISION.md](docs/steering/VISION.md) voor meer informatie over de productvisie en doelgroep.
 
 ICATT ontwikkelt Mapping Assistant in opdracht van Dimpact. Responsible AI is een van onze basisprincipes, samen met de uitgangspunten van de Nederlandse Digitaliseringsstrategie.
@@ -67,6 +69,7 @@ Organisatie: ICATT
 
 ## Meer informatie
 
+- [docs/handleiding](docs/handleiding/README.md) — handleiding voor gebruikers
 - [docs/steering/VISION.md](docs/steering/VISION.md) — productvisie en doelgroep
 - [docs/steering/TECH.md](docs/steering/TECH.md) — technische architectuur
 - [docs/steering/QA.md](docs/steering/QA.md) — teststrategie

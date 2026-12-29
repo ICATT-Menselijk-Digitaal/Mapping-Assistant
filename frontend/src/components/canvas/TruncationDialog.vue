@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useMappings } from '@/composables/useMappings'
-import { buildTruncationExpression, buildSolutionLabel } from '@/utils/mismatchExpressions'
 import MismatchDialogShell from './MismatchDialogShell.vue'
 
 const props = defineProps<{ mappingId: string; sourcePath: string; targetMaxLength?: number }>()
@@ -9,19 +8,21 @@ const emit = defineEmits<{ close: [] }>()
 
 const store = useMappings()
 const maxLength = ref<number | null>(props.targetMaxLength ?? null)
-const canSave = computed(() => maxLength.value !== null && maxLength.value > 0)
+// v-model.number gives '' for an emptied input.
+const isTooLong = computed(
+  () => props.targetMaxLength !== undefined && Number(maxLength.value) > props.targetMaxLength,
+)
+const canSave = computed(
+  () => Number.isInteger(maxLength.value) && Number(maxLength.value) > 0 && !isTooLong.value,
+)
 
 function save() {
   if (!canSave.value || maxLength.value === null) return
-  const ml = maxLength.value
-  const params = { type: 'truncate' as const, maxLength: ml }
-  store.addTransformationRule(props.mappingId, {
-    expression: buildTruncationExpression(ml, props.sourcePath),
-    label: buildSolutionLabel(params),
-    source: 'mismatch-solution',
-    resolvesMismatch: 'truncate',
-    solutionParams: params,
-  })
+  store.addSolution(
+    props.mappingId,
+    { type: 'truncate', maxLength: maxLength.value },
+    props.sourcePath,
+  )
   emit('close')
 }
 </script>
@@ -43,8 +44,11 @@ function save() {
         placeholder="bijv. 50"
       />
     </label>
-    <div v-if="maxLength && maxLength > 0" class="text-xs text-gray-500 font-mono break-all">
-      {{ buildTruncationExpression(maxLength, sourcePath) }}
-    </div>
+    <p v-if="isTooLong" class="text-xs text-red-700" role="alert" data-testid="truncate-error">
+      Het doelveld heeft plaats voor maximaal {{ targetMaxLength }} tekens.
+    </p>
+    <p v-else class="text-xs text-slate-500">
+      Langere tekst wordt afgekapt en eindigt op "...". De puntjes tellen mee.
+    </p>
   </MismatchDialogShell>
 </template>

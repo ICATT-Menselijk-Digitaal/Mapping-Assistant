@@ -1,3 +1,5 @@
+import type { DateNotation } from '@/types/schema'
+
 /**
  * Small colour-and-label descriptor for the type badges shown next to
  * schema-field rows across the canvas. Centralised so every field-rendering
@@ -26,8 +28,24 @@ export const ENUM_BADGE: FieldTypeBadge = {
   label: 'enum',
 }
 
-export function fieldTypeBadge(dataType: string): FieldTypeBadge {
-  return BADGES[dataType] ?? FALLBACK_BADGE
+const TYPE_LABELS: Record<string, string> = {
+  string: 'tekst',
+  number: 'getal',
+  boolean: 'ja/nee',
+  date: 'datum',
+  object: 'object',
+  array: 'lijst',
+}
+
+/** The data type in plain Dutch, for text aimed at less technical users. */
+export function dataTypeLabel(dataType: string, notation?: DateNotation): string {
+  if (dataType === 'date' && notation === 'date-time') return 'datum en tijd'
+  return TYPE_LABELS[dataType] ?? 'onbekend type'
+}
+
+export function fieldTypeBadge(dataType: string, notation?: DateNotation): FieldTypeBadge {
+  const badge = BADGES[dataType] ?? FALLBACK_BADGE
+  return dataType === 'date' && notation === 'date-time' ? { ...badge, label: 'datetime' } : badge
 }
 
 /** The pill showing an alternative-storage coupling's name (Feature #194) in place of a target field. */

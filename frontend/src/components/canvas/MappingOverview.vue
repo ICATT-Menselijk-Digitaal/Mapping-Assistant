@@ -110,16 +110,13 @@ function statusIcon(row: { validationStatus: string; isComplete: boolean }): {
   symbol: string
 } {
   if (row.validationStatus === 'incompatible') return { text: 'text-red-500', symbol: '✕' }
-  if (row.validationStatus === 'constrained' && !row.isComplete)
-    return { text: 'text-amber-600', symbol: '!' }
+  if (!row.isComplete) return { text: 'text-amber-600', symbol: '!' }
   return { text: 'text-emerald-600', symbol: '✓' }
 }
 
-function requiresAction(row: { validationStatus: string; isComplete: boolean }): boolean {
-  return (
-    row.validationStatus === 'incompatible' ||
-    (row.validationStatus === 'constrained' && !row.isComplete)
-  )
+// An incompatible pair is never complete, see isResolved.
+function requiresAction(row: { isComplete: boolean }): boolean {
+  return !row.isComplete
 }
 
 const filteredRows = computed(() => {
@@ -366,7 +363,7 @@ function cancelDelete() {
                 fieldTypeBadge(row.source.dataType).bg,
                 fieldTypeBadge(row.source.dataType).text,
               ]"
-              >{{ fieldTypeBadge(row.source.dataType).label }}</span
+              >{{ fieldTypeBadge(row.source.dataType, row.source.dateNotation).label }}</span
             >
           </div>
 
@@ -416,7 +413,7 @@ function cancelDelete() {
                 fieldTypeBadge(row.target.dataType).bg,
                 fieldTypeBadge(row.target.dataType).text,
               ]"
-              >{{ fieldTypeBadge(row.target.dataType).label }}</span
+              >{{ fieldTypeBadge(row.target.dataType, row.target.dateNotation).label }}</span
             >
           </div>
 

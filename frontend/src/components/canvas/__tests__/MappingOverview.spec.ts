@@ -201,7 +201,7 @@ describe('MappingOverview', () => {
     const icon = wrapper.find('[data-testid="validation-status"]')
     expect(icon.classes()).toContain('text-amber-600')
 
-    store.addTransformationRule(mapping.id, {
+    store.setTransformationRule(mapping.id, {
       expression: '$length($) > 10 ? $substring($, 0, 7) & "..." : $',
       label: 'Afkappen',
       source: 'mismatch-solution',
@@ -546,7 +546,7 @@ describe('MappingOverview', () => {
     const wrapper = mountOverview()
     const store = useMappings()
     const mapping = store.createMapping({ sourceFieldId: 'src-long', targetFieldId: 'tgt-short' })!
-    store.addTransformationRule(mapping.id, {
+    store.setTransformationRule(mapping.id, {
       expression: '$length($) > 10 ? $substring($, 0, 7) & "..." : $',
       label: 'Afkappen',
       source: 'mismatch-solution',
@@ -942,7 +942,7 @@ describe('MappingOverview — default-value coupling (Feature #163)', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('[data-testid="mapping-row"]')).toHaveLength(1)
 
-    store.addTransformationRule(mapping.id, {
+    store.setTransformationRule(mapping.id, {
       expression: '"standaard"',
       label: 'Standaardwaarde: standaard',
       source: 'mismatch-solution',

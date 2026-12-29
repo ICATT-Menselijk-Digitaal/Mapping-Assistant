@@ -151,7 +151,16 @@ describe('analyze — mismatches', () => {
     expect(analyze(src, tgt).mismatches).not.toContain('cast')
   })
 
-  it('does not raise a date-format mismatch for date → date', () => {
+  it('raises a date-format mismatch only when one date has a time and the other not', () => {
+    const date = field({ dataType: 'date', dateNotation: 'date' })
+    const dateTime = field({ dataType: 'date', dateNotation: 'date-time' })
+    expect(analyze(date, dateTime).mismatches).toEqual(['date-format'])
+    expect(analyze(dateTime, date).mismatches).toEqual(['date-format'])
+    expect(analyze(dateTime, dateTime).status).toBe('compatible')
+    expect(analyze(date, date).status).toBe('compatible')
+  })
+
+  it('does not raise a date-format mismatch when the notation is unknown', () => {
     // SchemaField carries no explicit format info; there's nothing to
     // detect. If format metadata is introduced later, reinstate the check
     // (and the corresponding mismatch card + DateFormatDialog will become

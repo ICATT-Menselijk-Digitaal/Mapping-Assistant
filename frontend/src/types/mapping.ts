@@ -1,3 +1,5 @@
+import type { DateNotation } from './schema'
+
 export type MismatchType =
   | 'truncate'
   | 'default'
@@ -17,19 +19,33 @@ export interface TruncationParams {
   type: 'truncate'
   maxLength: number
 }
+export type TextDateNotation = 'iso' | 'd-m-y' | 'd/m/y' | 'ymd'
+
 export interface DefaultParams {
   type: 'default'
   value: string
+  // The target type `value` is written as; absent on rules from before this was
+  // recorded, which are always text.
+  dataType?: StaticValueDataType
 }
 export interface CastParams {
   type: 'cast'
   from: string
   to: string
+  // string → number
+  decimalSeparator?: '.' | ','
+  // string → boolean; `otherwise` is the result for any other text
+  trueValues?: string[]
+  falseValues?: string[]
+  otherwise?: 'true' | 'false' | 'null'
+  // string → date
+  sourceNotation?: TextDateNotation
+  targetNotation?: DateNotation
 }
 export interface DateFormatParams {
   type: 'date-format'
-  sourceFormat: string
-  targetFormat: string
+  from: DateNotation
+  to: DateNotation
 }
 // A typed static value resolving a source-less coupling's missing-source
 // problem — distinct from DefaultParams, which is a source-optional/
@@ -45,6 +61,13 @@ export interface AlternativeStorageParams {
   type: 'alternative-storage'
   name: string
 }
+/** The solutions that are a JSONata expression MAP writes itself. */
+export type ExpressionSolution =
+  | TruncationParams
+  | DefaultParams
+  | CastParams
+  | DateFormatParams
+  | StaticValueParams
 export type SolutionParams =
   | TruncationParams
   | DefaultParams
@@ -59,6 +82,9 @@ export interface TransformationRule {
   label: string
   source: RuleSource
   resolvesMismatch?: MismatchType
+  // Further problems the same rule resolves, e.g. a conversion that also fills
+  // in a default. Read both via resolvedMismatches() in domain/coupling.ts.
+  alsoResolves?: MismatchType[]
   solutionParams?: SolutionParams
   aiExplanation?: string
 }
@@ -77,6 +103,10 @@ export interface FieldMapping {
   // instead of a target field, named via a transformation rule. Never null
   // together with sourceFieldId.
   targetFieldId: string | null
+  // At most one rule that is an expression: whatever it takes to convert the
+  // value is one JSONata expression. A target-less coupling's storage name is
+  // a rule next to it. Older workspaces and exports can hold more; the user
+  // then picks one (see hasMultipleExpressions in domain/coupling.ts).
   transformations: TransformationRule[]
   status: MappingStatus
   notes?: string

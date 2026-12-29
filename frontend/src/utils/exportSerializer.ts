@@ -24,6 +24,8 @@ export interface ExportedTransformationRule {
   source: RuleSource
   // Present when the rule was added to resolve a specific mismatch.
   resolvesMismatch?: MismatchType
+  // Present when that same rule resolves more than one mismatch.
+  alsoResolves?: MismatchType[]
   // Only present when source === 'ai'
   aiExplanation?: string
 }
@@ -111,6 +113,9 @@ function exportTransformationRule(rule: TransformationRule): ExportedTransformat
   }
   if (rule.resolvesMismatch !== undefined) {
     out.resolvesMismatch = rule.resolvesMismatch
+  }
+  if (rule.alsoResolves !== undefined && rule.alsoResolves.length > 0) {
+    out.alsoResolves = [...rule.alsoResolves]
   }
   if (rule.source === 'ai' && rule.aiExplanation !== undefined) {
     out.aiExplanation = rule.aiExplanation

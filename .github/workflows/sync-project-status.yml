@@ -15,6 +15,12 @@ on:
     types: [opened]
   create:                        # branch or tag created
 
+# Only PROJECT_TOKEN is used, so the default token gets no rights.
+permissions: {}
+
+# Never put ${{ github.event.* }} inside a `run` script: anyone can choose an
+# issue's text or a branch name, and it would run as code. Pass it through `env`.
+
 # ── Shared env ────────────────────────────────────────────────────────────────
 env:
   OWNER: kim-icatt
@@ -33,9 +39,10 @@ jobs:
       - name: Add issue to board
         env:
           GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          ISSUE_ID: ${{ github.event.issue.node_id }}
+          LABELS_JSON: ${{ toJson(github.event.issue.labels.*.name) }}
         run: |
-          ISSUE_ID=$(echo '${{ toJson(github.event.issue) }}' | jq -r '.node_id')
-          LABELS=$(echo '${{ toJson(github.event.issue.labels) }}' | jq -r '.[].name')
+          LABELS=$(echo "$LABELS_JSON" | jq -r '.[]')
 
           # Only add issues labelled task, feature, or epic
           if ! echo "$LABELS" | grep -qE '^(task|feature|epic)$'; then
@@ -101,8 +108,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
           REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.ref }}
         run: |
-          BRANCH="${{ github.event.ref }}"
           ISSUE_NUM=$(echo "$BRANCH" | grep -oE 'task/([0-9]+)' | grep -oE '[0-9]+')
 
           if [ -z "$ISSUE_NUM" ]; then

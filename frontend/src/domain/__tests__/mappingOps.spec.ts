@@ -12,7 +12,7 @@ import {
   hasCouplingForSource,
   setAlternativeStorage,
   usedAlternativeStorageNames,
-  addRule,
+  setRule,
   hasCouplingForTarget,
   makeMapping,
   MAX_COMMENT_LENGTH,
@@ -73,9 +73,9 @@ describe('mappingOps', () => {
     expect(removeMapping([m], m.id)).toEqual([])
   })
 
-  it('addRule / updateRule / removeRule edit a mapping immutably and keep rule ids', () => {
+  it('setRule / updateRule / removeRule edit a mapping immutably and keep rule ids', () => {
     const m = base()
-    let list = addRule([m], m.id, { expression: '$', label: 'identity', source: 'manual' })
+    let list = setRule([m], m.id, { expression: '$', label: 'identity', source: 'manual' })
     const ruleId = list[0]!.transformations[0]!.id
 
     list = updateRule(list, m.id, ruleId, { label: 'renamed', id: 'should-be-ignored' as never })
@@ -163,10 +163,10 @@ describe('mappingOps', () => {
 
   it('returns the SAME reference on a no-op (unknown id) so callers can skip the write', () => {
     const m = base()
-    const list = addRule([m], m.id, { expression: '$', label: 'x', source: 'manual' })
+    const list = setRule([m], m.id, { expression: '$', label: 'x', source: 'manual' })
 
     expect(removeMapping(list, 'missing')).toBe(list)
-    expect(addRule(list, 'missing', { expression: '$', label: 'x', source: 'manual' })).toBe(list)
+    expect(setRule(list, 'missing', { expression: '$', label: 'x', source: 'manual' })).toBe(list)
     expect(removeRule(list, m.id, 'missing-rule')).toBe(list)
     expect(updateRule(list, m.id, 'missing-rule', { label: 'x' })).toBe(list)
     expect(toggleMismatch(list, 'missing', 'truncate')).toBe(list)
@@ -231,7 +231,7 @@ describe('mappingOps', () => {
     const m = base()
     const list = [m]
     expect(removeMapping(list, m.id)).not.toBe(list)
-    expect(addRule(list, m.id, { expression: '$', label: 'x', source: 'manual' })).not.toBe(list)
+    expect(setRule(list, m.id, { expression: '$', label: 'x', source: 'manual' })).not.toBe(list)
     expect(toggleMismatch(list, m.id, 'truncate')).not.toBe(list)
   })
 
@@ -272,12 +272,12 @@ describe('mappingOps', () => {
     })
 
     // A default value is resolved the same way any other mismatch is: a
-    // transformation rule. addRule/removeRule need no special-casing for a
+    // transformation rule. setRule/removeRule need no special-casing for a
     // source-less coupling — removing the rule makes it unresolved again
     // exactly like it does for any other mismatch type.
-    it('a default value is set and removed via the generic addRule/removeRule ops', () => {
+    it('a default value is set and removed via the generic setRule/removeRule ops', () => {
       const { list, created } = addDefaultValueCoupling([], { targetFieldId: 't1' })
-      const withValue = addRule([...list], created!.id, {
+      const withValue = setRule([...list], created!.id, {
         expression: '"actief"',
         label: 'Standaardwaarde: actief',
         source: 'mismatch-solution',
@@ -376,7 +376,7 @@ describe('mappingOps', () => {
 
     it('setAlternativeStorage keeps unrelated rules on the coupling', () => {
       const { list, created } = addAlternativeStorageCoupling([], { sourceFieldId: 's1' })
-      const withManual = addRule(list, created!.id, {
+      const withManual = setRule(list, created!.id, {
         expression: '$substring(s1, 0, 10)',
         label: 'Inkorten',
         source: 'manual',

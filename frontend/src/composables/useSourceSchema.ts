@@ -28,13 +28,14 @@ export function useSourceSchema() {
   const resource = sourceSchemaResource
   const schema = computed<Schema>(() => resource.state.value.schema)
   const rawSpec = computed<unknown | null>(() => resource.state.value.rawSpec)
+  // A spec with only inline schemas has no fields in `schema`, but it is loaded.
+  const isLoaded = computed(() => rawSpec.value !== null || schema.value.all().length > 0)
   const error = ref<string | null>(null)
   const isLoading = ref(false)
 
   const displayedSchema = computed<Schema>(() => {
     const displayed = displayedSchemaOf(resource.state.value, 'source')
-    const isLoaded = rawSpec.value !== null || schema.value.all().length > 0
-    if (!isLoaded) return displayed
+    if (!isLoaded.value) return displayed
     return withSpec(displayed, {
       id: SOURCE_SPEC_ID,
       name: schema.value.name || 'Bronschema',
@@ -56,11 +57,14 @@ export function useSourceSchema() {
   }
 
   function loadFromFile(file: File): Promise<void> {
-    return loadWith(async () => parseSpecContent(await file.text()), 'Kon bestand niet verwerken')
+    return loadWith(
+      async () => parseSpecContent(await file.text(), 'source'),
+      'Kon bestand niet verwerken',
+    )
   }
 
   function loadFromUrl(url: string): Promise<void> {
-    return loadWith(() => fetchSpec(url), 'Kon URL niet ophalen')
+    return loadWith(() => fetchSpec(url, 'source'), 'Kon URL niet ophalen')
   }
 
   /** Remove the source spec together with everything that refers to its fields. */
@@ -77,7 +81,7 @@ export function useSourceSchema() {
    */
   function snapshotFromExport(exported: ExportedSchema): SchemaSnapshot {
     const current = resource.state.value
-    const matches = current.schema.all().length > 0 && current.schema.name === exported.name
+    const matches = isLoaded.value && current.schema.name === exported.name
     return readSnapshot(exported, 'bronschema', matches ? current : undefined)
   }
 
@@ -94,6 +98,7 @@ export function useSourceSchema() {
   return {
     schema,
     rawSpec,
+    isLoaded,
     error,
     isLoading,
     load,

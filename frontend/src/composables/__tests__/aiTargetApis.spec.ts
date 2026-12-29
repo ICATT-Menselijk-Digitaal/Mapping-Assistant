@@ -127,7 +127,7 @@ describe('AI suggestions with several target APIs', () => {
       mapping.id,
       source[0]!,
       targets[0]!,
-      [],
+      undefined,
       'Zaken API',
     )
     expect(request.messages[0]!.content).toContain('API van het doelveld: Zaken API')

@@ -111,7 +111,7 @@ const pendingImportFile = ref<File | null>(null)
 const hasWorkspaceData = computed(
   () =>
     mappingsStore.mappings.length > 0 ||
-    source.schema.value.all().length > 0 ||
+    source.isLoaded.value ||
     targetSpecs.value.length > 0 ||
     hasLoadError(),
 )
