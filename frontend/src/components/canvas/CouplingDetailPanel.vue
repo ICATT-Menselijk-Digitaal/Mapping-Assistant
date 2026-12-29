@@ -105,12 +105,6 @@ const isAnalysisResolved = computed(() =>
     : false,
 )
 
-const incompatibilityReason = computed(() =>
-  sourceField.value && targetField.value && analysis.value?.status === 'incompatible'
-    ? `Een ${dataTypeLabel(sourceField.value.dataType)} kan niet worden omgezet naar een ${dataTypeLabel(targetField.value.dataType)}.`
-    : null,
-)
-
 const detectedMismatches = computed((): MismatchType[] => analysis.value?.mismatches ?? [])
 
 function isMismatchResolvedForMapping(type: MismatchType): boolean {
@@ -368,27 +362,17 @@ function cancelRemoveComment() {
           'bg-emerald-50 text-emerald-800':
             (validationStatus === 'compatible' && !mustPickRule) ||
             (validationStatus === 'constrained' && isAnalysisResolved),
-          'bg-amber-50 text-amber-800':
-            validationStatus !== 'incompatible' && (mustPickRule || !isAnalysisResolved),
-          'bg-red-50 text-red-800': validationStatus === 'incompatible',
+          'bg-amber-50 text-amber-800': mustPickRule || !isAnalysisResolved,
         }"
         role="status"
         data-testid="detail-validation-section"
       >
-        <template v-if="mustPickRule && validationStatus !== 'incompatible'">
-          ⚠ Kies welke transformatieregel je wilt houden
-        </template>
+        <template v-if="mustPickRule"> ⚠ Kies welke transformatieregel je wilt houden </template>
         <template v-else-if="validationStatus === 'compatible'">
           ✓ Koppeling is compatibel. Je hoeft niets te doen.
         </template>
         <template v-else-if="validationStatus === 'constrained' && isAnalysisResolved">
           ✓ Alle problemen opgelost
-        </template>
-        <template v-else-if="validationStatus === 'incompatible'">
-          ✕ {{ incompatibilityReason }}
-          <p class="mt-1 text-xs" data-testid="remap-note">
-            Deze koppeling moet opnieuw worden gemaakt.
-          </p>
         </template>
         <template v-else>
           ⚠ Transformatie vereist: nog {{ openMismatches.length }}
@@ -461,13 +445,7 @@ function cancelRemoveComment() {
               </div>
             </MismatchCard>
           </div>
-          <p v-else class="text-xs text-slate-600">
-            {{
-              validationStatus === 'incompatible'
-                ? 'Hier is geen automatische oplossing voor.'
-                : 'Geen problemen gevonden.'
-            }}
-          </p>
+          <p v-else class="text-xs text-slate-600">Geen problemen gevonden.</p>
         </SolveStep>
 
         <!-- Steps 2 and 3 are not for a target-less coupling: the user only

@@ -84,7 +84,6 @@ const rows = computed(() =>
       id: m.id,
       sourceFieldId: m.sourceFieldId,
       targetFieldId: m.targetFieldId,
-      validationStatus: m.validationStatus,
       orphaned,
       isDefaultValueCoupling,
       isAlternativeStorageCoupling,
@@ -105,16 +104,14 @@ const rows = computed(() =>
 
 const commentCount = computed(() => rows.value.filter((r) => r.hasComment).length)
 
-function statusIcon(row: { validationStatus: string; isComplete: boolean }): {
+function statusIcon(row: { isComplete: boolean }): {
   text: string
   symbol: string
 } {
-  if (row.validationStatus === 'incompatible') return { text: 'text-red-500', symbol: '✕' }
   if (!row.isComplete) return { text: 'text-amber-600', symbol: '!' }
   return { text: 'text-emerald-600', symbol: '✓' }
 }
 
-// An incompatible pair is never complete, see isResolved.
 function requiresAction(row: { isComplete: boolean }): boolean {
   return !row.isComplete
 }

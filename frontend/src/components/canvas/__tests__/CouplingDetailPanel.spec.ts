@@ -19,7 +19,7 @@ const srcNodes: SchemaFieldNode[] = [
     required: false,
   },
   { id: 'src-compatible', name: 'naam', path: 'naam', dataType: 'string', required: false },
-  { id: 'src-incompatible', name: 'adres', path: 'adres', dataType: 'object', required: false },
+  { id: 'src-object', name: 'adres', path: 'adres', dataType: 'object', required: false },
   { id: 'src-date', name: 'einddatum', path: 'einddatum', dataType: 'date', required: false },
   {
     id: 'src-day',
@@ -43,7 +43,7 @@ const tgtNodes: SchemaFieldNode[] = [
   },
   { id: 'tgt-compatible', name: 'label', path: 'label', dataType: 'string', required: false },
   {
-    id: 'tgt-incompatible',
+    id: 'tgt-description',
     name: 'omschrijving',
     path: 'omschrijving',
     dataType: 'string',
@@ -159,13 +159,22 @@ describe('CouplingDetailPanel — basics', () => {
     expect(wrapper.find('[data-testid="detail-validation-section"]').text()).toContain('compatibel')
   })
 
-  it('shows incompatibility reason and remap note for an incompatible mapping', async () => {
-    const { wrapper } = mountPanel('src-incompatible', 'tgt-incompatible')
+  it('lets AI or an own expression solve a conversion MAP has no solution for', async () => {
+    const { wrapper, store, mapping } = mountPanel('src-object', 'tgt-description')
+    const status = () => wrapper.find('[data-testid="detail-validation-section"]').text()
+    expect(status()).toContain('Transformatie vereist')
+    expect(wrapper.find('[data-testid="mismatch-solve-cast"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ai-suggestion-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="add-expression-btn"]').exists()).toBe(true)
+
+    store.setTransformationRule(mapping.id, {
+      expression: 'adres.straat',
+      label: 'Straat',
+      source: 'manual',
+      resolvesMismatch: 'cast',
+    })
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-testid="detail-validation-section"]').text()).toMatch(
-      /object|string/i,
-    )
-    expect(wrapper.find('[data-testid="remap-note"]').exists()).toBe(true)
+    expect(status()).toContain('Alle problemen opgelost')
   })
 
   it('clears the selected mapping when the close button is clicked', async () => {
@@ -909,7 +918,7 @@ describe('CouplingDetailPanel — alternative-storage coupling (Feature #194)', 
   // Scenario: Several names in use are offered as suggestions
   it('suggests every name in use and pre-fills none when there are several', async () => {
     nameAnother('src-num', 'PDF')
-    nameAnother('src-incompatible', 'Archief')
+    nameAnother('src-object', 'Archief')
     const { wrapper } = mountAlternativeStoragePanel()
     await wrapper.vm.$nextTick()
 

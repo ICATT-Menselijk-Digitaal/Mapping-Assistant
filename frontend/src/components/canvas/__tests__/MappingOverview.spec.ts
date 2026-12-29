@@ -212,16 +212,15 @@ describe('MappingOverview', () => {
     expect(icon.classes()).toContain('text-emerald-600')
   })
 
-  // Scenario: Incompatible coupling shows a red cross
-  it('shows a red cross for an incompatible coupling', async () => {
+  it('asks for action, not a red cross, when MAP cannot convert the types itself', async () => {
     const wrapper = mountOverview()
     const store = useMappings()
-    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-str' }) // object → string = incompatible
+    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-str' }) // object → string
     await wrapper.vm.$nextTick()
 
     const icon = wrapper.find('[data-testid="validation-status"]')
-    expect(icon.exists()).toBe(true)
-    expect(icon.classes()).toContain('text-red-500')
+    expect(icon.text()).toBe('!')
+    expect(icon.classes()).toContain('text-amber-600')
   })
 
   // Scenario: Matching rows are shown when a query is entered
@@ -383,15 +382,17 @@ describe('MappingOverview', () => {
     const wrapper = mountOverview()
     const store = useMappings()
     store.createMapping({ sourceFieldId: 'src-num', targetFieldId: 'tgt-str' }) // compatible
-    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-2' }) // incompatible — distinct target: a target can carry at most one coupling
+    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-2' }) // needs a conversion — distinct target: a target can carry at most one coupling
     await wrapper.vm.$nextTick()
 
     expect(wrapper.findAll('[data-testid="validation-status"]')).toHaveLength(2)
 
-    const incompatibleRow = wrapper
+    const objectRow = wrapper
       .findAll('[data-testid="mapping-row"]')
-      .find((r) => r.find('[data-testid="validation-status"]').classes().includes('text-red-500'))!
-    await incompatibleRow.find('[data-testid="remove-mapping"]').trigger('click')
+      .find((r) =>
+        r.find('[data-testid="validation-status"]').classes().includes('text-amber-600'),
+      )!
+    await objectRow.find('[data-testid="remove-mapping"]').trigger('click')
     await wrapper.vm.$nextTick()
     await wrapper.find('[data-testid="confirm-delete"]').trigger('click')
     await wrapper.vm.$nextTick()
@@ -525,7 +526,7 @@ describe('MappingOverview', () => {
     const store = useMappings()
     store.createMapping({ sourceFieldId: 'src-num', targetFieldId: 'tgt-str' }) // compatible ✓
     store.createMapping({ sourceFieldId: 'src-long', targetFieldId: 'tgt-short' }) // constrained ! (unresolved)
-    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-2' }) // incompatible ✕ — distinct target
+    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-2' }) // needs a conversion — distinct target
     await wrapper.vm.$nextTick()
 
     expect(wrapper.findAll('[data-testid="mapping-row"]')).toHaveLength(3)
@@ -536,7 +537,6 @@ describe('MappingOverview', () => {
     const rows = wrapper.findAll('[data-testid="mapping-row"]')
     expect(rows).toHaveLength(2)
     const iconClasses = rows.map((r) => r.find('[data-testid="validation-status"]').classes())
-    expect(iconClasses.some((c) => c.includes('text-red-500'))).toBe(true)
     expect(iconClasses.some((c) => c.includes('text-amber-600'))).toBe(true)
     expect(iconClasses.every((c) => !c.includes('text-emerald-600'))).toBe(true)
   })
@@ -565,7 +565,7 @@ describe('MappingOverview', () => {
     const wrapper = mountOverview()
     const store = useMappings()
     store.createMapping({ sourceFieldId: 'src-num', targetFieldId: 'tgt-str' }) // compatible
-    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-2' }) // incompatible — distinct target
+    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-2' }) // needs a conversion — distinct target
     await wrapper.vm.$nextTick()
 
     await wrapper.find('[data-testid="filter-action-required"]').trigger('click')
@@ -582,7 +582,7 @@ describe('MappingOverview', () => {
     const wrapper = mountOverview()
     const store = useMappings()
     store.createMapping({ sourceFieldId: 'src-long', targetFieldId: 'tgt-short' }) // constrained, beschrijving → code
-    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-str' }) // incompatible, adres → label
+    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-str' }) // needs a conversion, adres → label
     await wrapper.vm.$nextTick()
 
     await wrapper.find('[data-testid="filter-action-required"]').trigger('click')
@@ -602,7 +602,7 @@ describe('MappingOverview', () => {
   it('shows the no-results state when the filter and search yield no matches', async () => {
     const wrapper = mountOverview()
     const store = useMappings()
-    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-str' }) // incompatible
+    store.createMapping({ sourceFieldId: 'src-obj', targetFieldId: 'tgt-str' }) // needs a conversion
     await wrapper.vm.$nextTick()
 
     await wrapper.find('[data-testid="filter-action-required"]').trigger('click')

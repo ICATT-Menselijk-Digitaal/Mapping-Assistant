@@ -5,45 +5,16 @@ import { supportsStaticValue } from '@/utils/validateStaticValue'
 
 export type MappingSide = 'source' | 'target'
 
-export type ValidationStatus = 'compatible' | 'constrained' | 'incompatible'
+export type ValidationStatus = 'compatible' | 'constrained'
 
 export interface FieldPairAnalysis {
   status: ValidationStatus
   mismatches: MismatchType[]
 }
 
-// Type pairs that cannot be reconciled with any transformation rule — the
-// coupling must be remade or rejected.
-const INCOMPATIBLE_PAIRS = new Set([
-  'object-string',
-  'object-number',
-  'object-boolean',
-  'object-date',
-  'object-array',
-  'array-string',
-  'array-number',
-  'array-boolean',
-  'array-date',
-  'array-object',
-  'string-object',
-  'number-object',
-  'boolean-object',
-  'date-object',
-  'string-array',
-  'number-array',
-  'boolean-array',
-  'date-array',
-  'boolean-date',
-  'date-boolean',
-])
-
 // Type pairs where the cross-type coercion is treated as implicit — no
 // user-visible mismatch is raised, and no transformation rule is required.
 const CASTABLE_PAIRS = new Set(['number-string'])
-
-function isIncompatible(source: SchemaField, target: SchemaField): boolean {
-  return INCOMPATIBLE_PAIRS.has(`${source.dataType}-${target.dataType}`)
-}
 
 /**
  * True when the target only accepts fixed values and the source can hold
@@ -98,11 +69,11 @@ function detectMismatches(source: SchemaField, target: SchemaField): MismatchTyp
 }
 
 /**
- * Answer three questions about a source→target field pair in one call:
- * whether the pair can be mapped at all (`status: 'incompatible'`), whether
- * mapping it needs at least one transformation rule (`status: 'constrained'`
+ * Answer in one call whether mapping a source→target field pair needs at
+ * least one transformation rule (`status: 'constrained'`
  * with a non-empty `mismatches` list), or whether it's a plain pass-through
- * (`status: 'compatible'`, empty `mismatches`).
+ * (`status: 'compatible'`, empty `mismatches`). No pair is ruled out: AI or an
+ * own expression can bridge any two types, such as a list → its first item.
  *
  * `status` is derived from `mismatches` rather than computed alongside them —
  * the earlier split (validationStatus + transformationCompletion) could return
@@ -110,9 +81,6 @@ function detectMismatches(source: SchemaField, target: SchemaField): MismatchTyp
  * a contradiction consumers had to reconcile themselves.
  */
 export function analyze(source: SchemaField, target: SchemaField): FieldPairAnalysis {
-  if (isIncompatible(source, target)) {
-    return { status: 'incompatible', mismatches: [] }
-  }
   // `unknown` is a parse failure, not a user-fixable transformation — mark
   // the pair as constrained but emit no mismatch card.
   if (source.dataType === 'unknown' || target.dataType === 'unknown') {
@@ -266,15 +234,14 @@ export function isMismatchResolved(
 /**
  * True when every mismatch surfaced by `analyze` (or
  * `DEFAULT_VALUE_REQUIRED_ANALYSIS` for a source-less coupling) is resolved
- * on `mapping` — automatically or by manual acknowledgement. An incompatible
- * pair is never resolved — no rule reconciles a fundamental type clash. Nor is
- * a coupling with several expressions: it isn't clear which one applies.
+ * on `mapping` — automatically or by manual acknowledgement. A coupling
+ * with several expressions is never resolved: it isn't clear which one applies.
  */
 export function isResolved(
   analysis: FieldPairAnalysis,
   mapping: Pick<FieldMapping, 'transformations' | 'manuallyResolvedMismatches'>,
 ): boolean {
-  if (analysis.status === 'incompatible' || hasMultipleExpressions(mapping)) return false
+  if (hasMultipleExpressions(mapping)) return false
   const manuallyResolved = mapping.manuallyResolvedMismatches ?? []
   return analysis.mismatches.every(
     (type) => isMismatchResolved(type, mapping) || manuallyResolved.includes(type),

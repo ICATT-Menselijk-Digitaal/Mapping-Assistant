@@ -120,7 +120,7 @@ export interface FieldMapping {
 }
 
 export interface ValidatedFieldMapping extends FieldMapping {
-  validationStatus: 'compatible' | 'constrained' | 'incompatible'
+  validationStatus: 'compatible' | 'constrained'
 }
 
 export interface MappingSet {

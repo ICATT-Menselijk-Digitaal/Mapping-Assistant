@@ -1,5 +1,6 @@
 # Changelog
 
+- No pair of fields is ruled out anymore: the red cross is gone. When MAP can't convert the types itself, for example a list to a number, the coupling needs a transformation that you make with AI or your own expression
 - Fields that a schema gets through `allOf`, or that are described inline in an operation, are now included when you select their group for AI suggestions. Before, they were silently left out
 - Problems you marked as solved yourself ("Markeer als opgelost") are now part of the export (`manuallyResolved`) and still marked after an import. Older files still import
 - A coupling to an alternative storage no longer offers to write an expression: you only choose the storage

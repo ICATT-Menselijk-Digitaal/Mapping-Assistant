@@ -72,8 +72,7 @@ Het tabblad **Koppelingen** toont alles wat je hebt gemaakt. Klik op een regel (
 | Symbool | Betekenis |
 |---|---|
 | ✓ groen | In orde: de velden passen bij elkaar of alle problemen zijn opgelost |
-| ! oranje | Er is nog een [transformatie](04-transformaties.md) of keuze nodig |
-| ✕ rood | Deze velden kunnen niet aan elkaar gekoppeld worden, bijvoorbeeld een lijst aan een getal. Kies een ander veld |
+| ! oranje | Er is nog een [transformatie](04-transformaties.md) of keuze nodig. Kan MAP het niet zelf oplossen, bijvoorbeeld bij een lijst naar een getal, gebruik dan AI of een eigen expressie |
 | ⚠ oranje | Verweesde koppeling: een van de velden bestaat niet (meer) in het schema. Dit kan na een [import](06-exporteren-en-importeren.md#importeren) gebeuren |
 
 Met de filters **Actie vereist** en **Met opmerking** en het zoekveld vind je snel wat je zoekt. Met meerdere doelschema's kun je ook op schema filteren.
