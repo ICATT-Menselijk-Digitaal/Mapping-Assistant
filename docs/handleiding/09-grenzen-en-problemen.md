@@ -35,7 +35,7 @@ MAP is nog in ontwikkeling. Dit hoofdstuk beschrijft wat er nu wel en niet kan.
 - Elke koppeling heeft één transformatieregel.
 - MAP zet tekst, getallen, ja/nee en datums automatisch om, maar [niet elke combinatie](04-transformaties.md#stap-1-automatisch-oplossen). Een getal naar een datum kan bijvoorbeeld alleen met AI of een eigen expressie.
 - MAP laat het resultaat van een regel niet zien en controleert niet of de uitkomst klopt. Test dit met een proefmigratie.
-- MAP waarschuwt niet voor verplichte doelvelden die nog geen koppeling hebben.
+- MAP waarschuwt pas bij het exporteren voor verplichte doelvelden zonder koppeling, en alleen in objecten die je al deels hebt gekoppeld.
 
 **AI**
 

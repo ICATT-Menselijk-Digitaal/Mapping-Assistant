@@ -18,6 +18,9 @@ Klik rechtsonder op **Exporteer koppelingsset**. Je browser downloadt een bestan
 
 - De knop werkt pas als er een bronschema én een doelschema met velden geladen zijn.
 - Er valt niets in te stellen: MAP exporteert altijd de hele koppelingsset.
+- Heb je een object in het doelschema deels gekoppeld, maar missen er nog verplichte velden? Dan toont MAP eerst welke velden dat zijn. Kies **Annuleren** om ze alsnog te koppelen, of **Toch exporteren** om door te gaan.
+  - Een object waarin je niets hebt gekoppeld telt niet mee. Dat geldt ook voor een optioneel onderdeel, zoals een adres, met verplichte velden erin. Koppel je één veld van dat onderdeel, dan zijn de andere verplichte velden ervan ook nodig.
+  - Velden die het doelsysteem zelf vult (`readOnly`) telt MAP niet mee.
 - Ook koppelingen die nog niet klaar zijn gaan mee. MAP waarschuwt daar niet voor. [Controleer ze dus eerst](03-koppelingen-maken.md#koppelingen-bekijken-en-controleren).
 - Elke export krijgt een **versienummer** dat steeds één hoger wordt. Je ziet het nummer in de melding na het exporteren. Het staat in het bestand, maar niet in de bestandsnaam.
 

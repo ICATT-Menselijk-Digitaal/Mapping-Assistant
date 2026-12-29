@@ -77,7 +77,7 @@ Het tabblad **Koppelingen** toont alles wat je hebt gemaakt. Klik op een regel (
 
 Met de filters **Actie vereist** en **Met opmerking** en het zoekveld vind je snel wat je zoekt. Met meerdere doelschema's kun je ook op schema filteren.
 
-> **Tip:** zet voordat je exporteert het filter op **Actie vereist**. Is de lijst leeg, dan zijn alle koppelingen die je hebt gemaakt in orde. Controleer daarna in het doelpaneel met **Niet gekoppeld** of er nog verplichte velden (`REQ`) ontbreken. MAP waarschuwt daar niet zelf voor.
+> **Tip:** zet voordat je exporteert het filter op **Actie vereist**. Is de lijst leeg, dan zijn alle koppelingen die je hebt gemaakt in orde. Controleer daarna in het doelpaneel met **Niet gekoppeld** of er nog verplichte velden (`REQ`) ontbreken. Bij het [exporteren](06-exporteren-en-importeren.md#exporteren) waarschuwt MAP daar ook voor, maar alleen in objecten die je al deels hebt gekoppeld.
 
 ## Een opmerking toevoegen
 

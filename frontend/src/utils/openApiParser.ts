@@ -44,6 +44,7 @@ function buildFieldNode(
     maxLength: display.maxLength as number | undefined,
   }
   if (enumValues) field.enumValues = enumValues
+  if (display.readOnly === true) field.readOnly = true
   if (display.format === 'date' || display.format === 'date-time')
     field.dateNotation = display.format
   return field

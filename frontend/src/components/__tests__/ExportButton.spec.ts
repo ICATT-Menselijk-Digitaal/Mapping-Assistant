@@ -3,7 +3,7 @@ import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ExportButton from '../ExportButton.vue'
 import { useMappings } from '@/composables/useMappings'
-import { EMPTY_SCHEMA } from '@/domain/schema'
+import { buildSchema, EMPTY_SCHEMA } from '@/domain/schema'
 import { createTargetSpec } from '@/domain/targetSpecs'
 import type { Schema, SchemaField } from '@/domain/schema'
 
@@ -187,6 +187,46 @@ describe('ExportButton', () => {
       vi.advanceTimersByTime(1)
       await wrapper.vm.$nextTick()
       expect(toast()).toBeNull()
+    })
+  })
+
+  describe('incomplete target objects', () => {
+    const target = buildSchema('Doel', [
+      targetField,
+      { ...targetField, id: 'tgt-2', name: 'zaaktype', path: 'zaak.zaaktype' },
+    ])
+    const dialog = '[data-testid="incomplete-export-overlay"]'
+
+    async function clickExport() {
+      useMappings().createMapping({ sourceFieldId: 'src-1', targetFieldId: 'tgt-1' })
+      const wrapper = mount(ExportButton, { props: { ...defaultProps, targetSchema: target } })
+      await wrapper.find('button').trigger('click')
+      return wrapper
+    }
+
+    it('shows the missing required fields instead of exporting', async () => {
+      const wrapper = await clickExport()
+
+      expect(mockDownload).not.toHaveBeenCalled()
+      expect(wrapper.findAll('[data-testid="missing-field"]').map((f) => f.text())).toEqual([
+        'zaak.zaaktype',
+      ])
+    })
+
+    it('exports anyway when the user confirms', async () => {
+      const wrapper = await clickExport()
+      await wrapper.find('[data-testid="save-button"]').trigger('click')
+
+      expect(mockDownload).toHaveBeenCalledOnce()
+      expect(wrapper.find(dialog).exists()).toBe(false)
+    })
+
+    it('exports nothing when the user cancels', async () => {
+      const wrapper = await clickExport()
+      await wrapper.find('[data-testid="cancel-button"]').trigger('click')
+
+      expect(mockDownload).not.toHaveBeenCalled()
+      expect(wrapper.find(dialog).exists()).toBe(false)
     })
   })
 

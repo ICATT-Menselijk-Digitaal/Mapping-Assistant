@@ -9,6 +9,8 @@ export interface SchemaField {
   path: string // dot-notation, e.g. "address.city"
   dataType: DataType
   required: boolean
+  // Filled by the system itself: only in responses, never sent in a request.
+  readOnly?: boolean
   maxLength?: number
   // The OpenAPI `format` of a date field. Absent on fields from an older export
   // that carried no spec: then the notation is unknown.
