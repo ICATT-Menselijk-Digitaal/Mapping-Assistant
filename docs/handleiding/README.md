@@ -42,6 +42,7 @@ Nieuw met MAP? Lees dan eerst hoofdstuk 1 en volg daarna de hoofdstukken op volg
    - [Suggesties maken en beoordelen](05-ai-suggesties.md#suggesties-maken-en-beoordelen)
    - [Testmodus: ook het doelbereik kiezen](05-ai-suggesties.md#testmodus-ook-het-doelbereik-kiezen)
    - [Welke gegevens gaan naar de AI?](05-ai-suggesties.md#welke-gegevens-gaan-naar-de-ai)
+   - [Meekijken met de AI (debugmodus)](05-ai-suggesties.md#meekijken-met-de-ai-debugmodus)
 
 ### Bewaren en delen
 

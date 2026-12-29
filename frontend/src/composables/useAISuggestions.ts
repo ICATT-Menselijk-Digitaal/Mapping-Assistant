@@ -4,6 +4,7 @@ import type { SchemaField, AiSuggestion } from '@/types'
 import type { Schema, SchemaSpec } from '@/domain/schema'
 import { splitFieldId } from '@/domain/targetSpecs'
 import { useMappings } from '@/composables/useMappings'
+import { debugLog } from '@/utils/debugLog'
 import { useApiKey } from '@/composables/useApiKey'
 import { aiStatsResource } from '@/api/resources'
 import type { ExportedAIStatistics } from '@/utils/exportSerializer'
@@ -141,13 +142,13 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
     unmappedTargetFields: SchemaField[],
     targetSpecs: readonly SchemaSpec[] = [],
   ): Promise<AiSuggestion[]> {
-    console.log('[AI] generateSuggestions called', {
+    debugLog('[AI] generateSuggestions called', {
       sourceCount: sourceFields.length,
       targetCount: unmappedTargetFields.length,
     })
 
     if (unmappedTargetFields.length === 0) {
-      console.log('[AI] No unmapped target fields — skipping API call')
+      debugLog('[AI] No unmapped target fields — skipping API call')
       return []
     }
 
@@ -190,8 +191,8 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
 
     const userMessage = `Source fields: ${JSON.stringify(sourceEntries)}\n\nUnmapped target fields: ${JSON.stringify(targetEntries)}\n\nReturn JSON suggestions.`
 
-    console.log('[AI] System prompt:\n' + systemPrompt)
-    console.log('[AI] User message:\n' + userMessage)
+    debugLog('[AI] System prompt:\n' + systemPrompt)
+    debugLog('[AI] User message:\n' + userMessage)
 
     let raw: string
     try {
@@ -248,7 +249,7 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
         }, [])
         .filter((s) => keepFromRun.every((keep) => keep(s)))
 
-      console.log('[AI] Suggestions', {
+      debugLog('[AI] Suggestions', {
         suggestions: resolved.map((s) => ({
           sourceFieldId: s.sourceFieldId,
           targetFieldId: s.targetFieldId,

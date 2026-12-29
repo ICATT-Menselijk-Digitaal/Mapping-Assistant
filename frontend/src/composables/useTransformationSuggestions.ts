@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useApiKey } from '@/composables/useApiKey'
 import type { SchemaField } from '@/types'
 import { analyze, DEFAULT_VALUE_REQUIRED_ANALYSIS, MISMATCH_LABELS } from '@/domain/coupling'
+import { debugLog } from '@/utils/debugLog'
 import { jsonataPath, jsonataSyntaxError } from '@/utils/jsonataExpression'
 import { AIKeyRejectedError, callOpenRouter, extractJsonObject } from '@/utils/openRouter'
 
@@ -126,13 +127,13 @@ export const useTransformationSuggestions = defineStore('transformationSuggestio
         targetApi,
         instruction.trim(),
       )
-      console.log(`[AI Suggestie] Prompt:\n${prompt}`)
+      debugLog(`[AI Suggestie] Prompt:\n${prompt}`)
       const raw = await callOpenRouter({
         apiKey,
         maxTokens: 800,
         messages: [{ role: 'user', content: prompt }],
       })
-      console.log(`[AI Suggestie] Response:\n${raw}`)
+      debugLog(`[AI Suggestie] Response:\n${raw}`)
 
       const proposal = parseProposal(raw)
       if (!proposal || jsonataSyntaxError(proposal.expression) !== null) {

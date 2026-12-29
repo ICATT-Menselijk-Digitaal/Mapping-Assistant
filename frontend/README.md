@@ -41,6 +41,10 @@ This key is only used by `npm run dev`. Production builds ignore it, because any
 
 Get a key from [openrouter.ai/keys](https://openrouter.ai/keys). Without this file, the rest of the app works, but AI suggestion features will fail. Vite only reads `.env.local` on startup, so restart `npm run dev` after creating or editing it.
 
+### Debug logging
+
+The app writes nothing to the browser console by default. Open it with `?debug=1` to log AI prompts and responses. In code, use `debugLog()` from `src/utils/debugLog.ts`; the linter rejects a direct `console.*` call.
+
 ### Compile and Hot-Reload for Development
 
 ```sh

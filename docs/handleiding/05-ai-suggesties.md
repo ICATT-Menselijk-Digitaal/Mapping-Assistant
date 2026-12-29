@@ -10,6 +10,7 @@
 - [Suggesties maken en beoordelen](#suggesties-maken-en-beoordelen)
 - [Testmodus: ook het doelbereik kiezen](#testmodus-ook-het-doelbereik-kiezen)
 - [Welke gegevens gaan naar de AI?](#welke-gegevens-gaan-naar-de-ai)
+- [Meekijken met de AI (debugmodus)](#meekijken-met-de-ai-debugmodus)
 
 ## Wat doet de AI?
 
@@ -117,7 +118,31 @@ MAP stuurt deze gegevens via OpenRouter naar een AI-model (nu Claude Sonnet van 
 
 MAP stuurt geen echte zaak- of persoonsgegevens, want die heeft MAP niet. Zet zelf ook geen persoonsgegevens in expressies of standaardwaarden: die kunnen wel worden meegestuurd. Je opmerkingen worden niet meegestuurd.
 
+Wil je precies zien wat er wordt verstuurd? Gebruik dan de [debugmodus](#meekijken-met-de-ai-debugmodus).
+
 Zijn de veldnamen of beschrijvingen van een systeem vertrouwelijk? Overleg dan eerst binnen je organisatie of je AI mag gebruiken.
+
+## Meekijken met de AI (debugmodus)
+
+Wil je zien wat MAP precies naar de AI stuurt en wat de AI antwoordt? Zet dan de debugmodus aan. Dat is handig als je een vreemd voorstel wilt begrijpen of een probleem wilt melden.
+
+**Aanzetten:** zet `?debug=1` achter het adres van MAP en druk op Enter. Bijvoorbeeld:
+
+```text
+https://adres-van-map.nl/?debug=1
+```
+
+Gebruik je ook de testmodus? Zet dan `&` tussen de twee: `?targetScope=1&debug=1`.
+
+**Bekijken:** druk op F12 en open het tabblad **Console**. Vraag daarna de AI om suggesties. De berichten van MAP beginnen met `[AI]` of `[AI Suggestie]`.
+
+**Uitzetten:** haal `?debug=1` weg uit het adres en druk op Enter. MAP schrijft dan niets meer naar de console.
+
+Let hierop:
+
+- Het aan- of uitzetten herlaadt de pagina. Beoordeel daarom eerst je openstaande voorstellen.
+- Een [losgekoppeld venster](08-meerdere-vensters.md) neemt de debugmodus over als die aanstond toen je het venster loskoppelde.
+- Je API-sleutel staat niet in de berichten. Veldnamen, beschrijvingen en je eigen instructies aan de AI wel. Let daarop als je de berichten met iemand deelt.
 
 ---
 

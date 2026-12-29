@@ -125,8 +125,7 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     expect(await promptFor(srcLong)).not.toContain('Huidige expressie')
   })
 
-  // Scenario: The prompt and raw response are logged to console.log
-  it('logs the full prompt and raw response to console.log', async () => {
+  it('logs the full prompt and raw response, only with ?debug=1', async () => {
     const rawResponse = JSON.stringify({
       expression: '$string($)',
       label: 'Cast',
@@ -134,13 +133,18 @@ describe('useTransformationSuggestions — generateSuggestion', () => {
     })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeApiResponse(rawResponse)))
 
-    const consoleSpy = vi.spyOn(console, 'log')
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
     const mappingsStore = useMappings()
     const mapping = mappingsStore.createMapping({ sourceFieldId: 'src', targetFieldId: 'tgt' })!
 
     const store = useTransformationSuggestions()
     await store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
+    expect(consoleSpy).not.toHaveBeenCalled()
+
+    window.history.replaceState({}, '', '/?debug=1')
+    await store.generateSuggestion(mapping.id, srcLong, tgtShort, undefined)
+    window.history.replaceState({}, '', '/')
 
     const loggedStrings = consoleSpy.mock.calls.map((args) => String(args[0]))
     expect(loggedStrings.some((s) => s.includes('[AI Suggestie]') && s.includes('Bronveld'))).toBe(
