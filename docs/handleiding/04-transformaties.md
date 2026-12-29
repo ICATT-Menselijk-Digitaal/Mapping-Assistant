@@ -122,7 +122,7 @@ MAP controleert alleen of de expressie goed geschreven is. Of de veldnaam bestaa
 
 Is er geen regel nodig, bijvoorbeeld omdat je zeker weet dat een optioneel bronveld altijd gevuld is? Klik dan bij het probleem op **Markeer als opgelost**. Met **Markeer als onopgelost** maak je dat ongedaan.
 
-> **Let op:** deze vinkjes staan **niet** in het exportbestand. Na een import staan de problemen weer op **Vereist**, ook als je je eigen bestand terugzet. De regels zelf blijven wel bewaard. Leg je keuze daarom vast in een [opmerking](03-koppelingen-maken.md#een-opmerking-toevoegen).
+Je vinkje gaat mee in het exportbestand, dus het staat er na een import nog. MAP bewaart niet waarom je iets hebt afgevinkt. Leg dat daarom vast in een [opmerking](03-koppelingen-maken.md#een-opmerking-toevoegen).
 
 ## De regel bekijken, bewerken en verwijderen
 

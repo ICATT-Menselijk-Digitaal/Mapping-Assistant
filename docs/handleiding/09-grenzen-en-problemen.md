@@ -64,7 +64,7 @@ MAP is nog in ontwikkeling. Dit hoofdstuk beschrijft wat er nu wel en niet kan.
 | **Er is geen knop Oplossen** | MAP kan dit probleem niet betrouwbaar zelf oplossen. Gebruik [AI](04-transformaties.md#stap-2-oplossen-met-ai) of [schrijf zelf een expressie](04-transformaties.md#stap-3-zelf-een-expressie-schrijven) |
 | **MAP vraagt welke regel je wilt houden** | De koppeling komt uit een oudere versie en heeft meerdere regels. [Kies er één](04-transformaties.md#de-regel-bekijken-bewerken-en-verwijderen) |
 | **AI maakt geen regel bij een koppeling** | Lees de melding onder de knop. Probeer het opnieuw, omschrijf je wens preciezer of controleer je sleutel |
-| **Opgeloste problemen staan na import weer open** | [Vinkjes gaan niet mee in de export](04-transformaties.md#een-probleem-zelf-afvinken). Vink ze opnieuw af |
+| **Opgeloste problemen staan na import weer open** | Het bestand komt uit een oudere versie van MAP, waarin [vinkjes](04-transformaties.md#een-probleem-zelf-afvinken) nog niet meegingen. Vink ze opnieuw af en exporteer opnieuw |
 | **Exportknop is grijs** | Laad eerst een bronschema en een doelschema met velden |
 | **Importeren lukt niet** | Controleer of het een `.json`-bestand uit MAP is en of het niet met de hand is aangepast |
 | **Mijn werk is weg** | Controleer of je dezelfde computer, dezelfde browser, hetzelfde profiel en hetzelfde webadres gebruikt. Importeer anders je laatste export |

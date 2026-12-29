@@ -46,6 +46,9 @@ export interface ExportedFieldMapping {
   // rule: the migration tool has nothing to compute for it.
   alternativeStorage?: string
   transformations: ExportedTransformationRule[]
+  // Problems the user marked as solved without a rule. Absent when there are
+  // none, and in exports from before this was stored.
+  manuallyResolved?: MismatchType[]
   comment?: string
   commentedAt?: string
 }
@@ -153,6 +156,9 @@ function exportFieldMapping(
   }
   const storage = m.targetFieldId === null ? alternativeStorageName(m) : undefined
   if (storage !== undefined) out.alternativeStorage = storage
+  if (m.manuallyResolvedMismatches?.length) {
+    out.manuallyResolved = [...m.manuallyResolvedMismatches]
+  }
   if (m.comment !== undefined) out.comment = m.comment
   if (m.commentedAt !== undefined) out.commentedAt = m.commentedAt
   return out

@@ -1,5 +1,6 @@
 # Changelog
 
+- Problems you marked as solved yourself ("Markeer als opgelost") are now part of the export (`manuallyResolved`) and still marked after an import. Older files still import
 - A coupling to an alternative storage no longer offers to write an expression: you only choose the storage
 - A target field that only accepts fixed values (`enum`) is now a detected problem when the source can hold anything else. It has no "Oplossen" button, because only the user knows which value means what: before, a yes/no field became the text `true` and counted as solved. The AI is told the allowed values, and the coupling detail screen shows them. Existing couplings to such fields can need action again
 - Date fields with a time (`format: date-time`) are now told apart from dates without one: they show as `datetime` and "datum en tijd". Coupling one to the other is a detected problem that "Oplossen" solves, so existing couplings between the two need action again. A default value must have the notation of the target field, including a time zone for a date with time, and text to date no longer asks what the target expects

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { serializeMappingSet } from '../exportSerializer'
-import { makeAlternativeStorageRule } from '@/domain/mappingOps'
+import { serializeMappingSet, type ExportedFieldMapping } from '../exportSerializer'
+import { makeAlternativeStorageRule, restoreMappings } from '@/domain/mappingOps'
 import { createTargetSpec } from '@/domain/targetSpecs'
 import { buildSchema, type SchemaFieldNode } from '@/domain/schema'
 import type { FieldMapping, TransformationRule } from '@/types'
@@ -262,6 +262,51 @@ describe('serializeMappingSet', () => {
     expect(result.fieldMappings[0]!.comment).toBe('Belangrijke context')
     expect(result.fieldMappings[0]!.commentedAt).toBe('2026-01-01T00:00:00.000Z')
   })
+
+  it('keeps problems the user marked as solved through export and import', () => {
+    const base = { transformations: [], status: 'confirmed' as const }
+    const result = serializeMappingSet({
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
+      mappings: [
+        {
+          ...base,
+          id: 'm4',
+          sourceFieldId: 'customerId',
+          targetFieldId: 'id',
+          manuallyResolvedMismatches: ['default'],
+        },
+        { ...base, id: 'm5', sourceFieldId: 'customerId', targetFieldId: 'id' },
+        {
+          ...base,
+          id: 'm6',
+          sourceFieldId: 'customerId',
+          targetFieldId: 'id',
+          manuallyResolvedMismatches: [], // marked, then undone
+        },
+      ],
+      aiStats: emptyAiStats,
+    })
+    expect(result.fieldMappings[0]!.manuallyResolved).toEqual(['default'])
+    expect(result.fieldMappings[1]).not.toHaveProperty('manuallyResolved')
+    expect(result.fieldMappings[2]).not.toHaveProperty('manuallyResolved')
+
+    const file = JSON.parse(JSON.stringify(result.fieldMappings))
+    const restored = restoreMappings(file, sourceSchema, targetSchema)
+    expect(restored[0]!.manuallyResolvedMismatches).toEqual(['default'])
+    expect(restored[1]).not.toHaveProperty('manuallyResolvedMismatches')
+  })
+
+  it.each([['default'], [['onbekend', 3, 'missing-target']], [null]])(
+    'ignores unreadable marks in an import: %j',
+    (manuallyResolved) => {
+      const file = [
+        { sourceField: 'customerId', targetField: 'id', transformations: [], manuallyResolved },
+      ] as unknown as ExportedFieldMapping[]
+      const [restored] = restoreMappings(file, sourceSchema, targetSchema)
+      expect(restored).not.toHaveProperty('manuallyResolvedMismatches')
+    },
+  )
 
   it('omits comment and commentedAt when absent', () => {
     const result = serializeMappingSet({

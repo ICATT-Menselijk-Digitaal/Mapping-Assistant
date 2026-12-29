@@ -28,7 +28,13 @@ import {
   buildSolutionLabel,
   buildWithFallback,
 } from '@/utils/mismatchExpressions'
-import { claimMismatches, expressionRules, resolvedMismatches, ruleTitle } from '@/domain/coupling'
+import {
+  claimMismatches,
+  expressionRules,
+  MISMATCH_LABELS,
+  resolvedMismatches,
+  ruleTitle,
+} from '@/domain/coupling'
 
 export interface CreateMappingInput {
   sourceFieldId: string
@@ -451,6 +457,17 @@ export function toggleMismatch(
 }
 
 /**
+ * The user's marks from an export. Unknown names can come from a hand-edited
+ * file; a missing storage can't be marked as solved (without a name the export has no destination).
+ */
+function readManuallyResolved(value: unknown): MismatchType[] {
+  if (!Array.isArray(value)) return []
+  return (Object.keys(MISMATCH_LABELS) as MismatchType[]).filter(
+    (type) => type !== 'missing-target' && value.includes(type),
+  )
+}
+
+/**
  * Rebuild the mapping list from an imported export payload. A mapping is
  * flagged `orphaned` when its source or target path no longer resolves against
  * the (freshly imported) schemas. New ids are minted for mappings and rules.
@@ -490,6 +507,8 @@ export function restoreMappings(
       status: 'confirmed',
     }
     if (orphaned) mapping.orphaned = true
+    const manuallyResolved = readManuallyResolved(m.manuallyResolved)
+    if (manuallyResolved.length > 0) mapping.manuallyResolvedMismatches = manuallyResolved
     if (m.comment !== undefined) mapping.comment = m.comment
     if (m.commentedAt !== undefined) mapping.commentedAt = m.commentedAt
     return mapping

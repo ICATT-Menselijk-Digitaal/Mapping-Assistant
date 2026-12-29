@@ -59,10 +59,11 @@ Iedereen gebruikt een eigen API-sleutel. Die wordt niet gedeeld.
 |---|---|
 | Het volledige bronschema en alle doelschema's | Je API-sleutel |
 | Alle koppelingen, ook die nog niet klaar zijn | Openstaande AI-suggesties |
-| Transformatieregels en de uitleg van de AI | [Vinkjes bij zelf opgeloste problemen](04-transformaties.md#een-probleem-zelf-afvinken) |
-| Standaardwaarden en alternatieve opslag | Het gekozen bereik voor AI |
-| Opmerkingen, met datum en tijd | De score en toelichting van geaccepteerde AI-koppelingen |
-| Aantallen voor AI-suggesties en de afgewezen voorstellen | Wie iets heeft gemaakt of gewijzigd |
+| Transformatieregels en de uitleg van de AI | Het gekozen bereik voor AI |
+| [Vinkjes bij zelf opgeloste problemen](04-transformaties.md#een-probleem-zelf-afvinken) | De score en toelichting van geaccepteerde AI-koppelingen |
+| Standaardwaarden en alternatieve opslag | Wie iets heeft gemaakt of gewijzigd |
+| Opmerkingen, met datum en tijd | |
+| Aantallen voor AI-suggesties en de afgewezen voorstellen | |
 
 Iedereen die het bestand krijgt, kan de volledige specificaties en al je opmerkingen lezen. Zet daarom geen persoonsgegevens in opmerkingen of standaardwaarden.
 
@@ -75,7 +76,7 @@ Dit deel is vooral voor technische lezers. Het bestand is een JSON-bestand met v
 | `metadata` | Versienummer en tijd van de export |
 | `sourceSchema` | Het bronschema met de volledige OpenAPI-specificatie |
 | `targetSchemas` | De lijst met doelschema's, elk met een eigen `id` |
-| `fieldMappings` | De koppelingen met hun transformaties en opmerkingen |
+| `fieldMappings` | De koppelingen met hun transformaties en opmerkingen. `manuallyResolved` noemt de problemen die de gebruiker zelf heeft afgevinkt |
 | `statistics` | Aantallen over AI-suggesties |
 
 <details>
