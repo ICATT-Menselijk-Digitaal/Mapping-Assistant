@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import jsonata from 'jsonata'
 import { buildSchema } from '@/domain/schema'
 import type { FieldMapping } from '@/types/mapping'
 import type { ExportedFieldMapping } from '@/utils/exportSerializer'
 import { formatAmsterdamTime } from '@/utils/amsterdamTime'
 import {
+  addSolution,
   addAlternativeStorageCoupling,
   addDefaultValueCoupling,
   addMapping,
@@ -172,6 +174,68 @@ describe('mappingOps', () => {
     expect(toggleMismatch(list, 'missing', 'truncate')).toBe(list)
     expect(setComment(list, 'missing', 'hi')).toBe(list)
     expect(removeComment(list, 'missing')).toBe(list)
+  })
+
+  describe('addSolution: a conversion on top of a default', () => {
+    const toDate = {
+      type: 'cast',
+      from: 'string',
+      to: 'date',
+      sourceNotation: 'd-m-y',
+      targetNotation: 'date',
+    } as const
+    const withDefault = () => {
+      const mapping = base()
+      const list = addSolution(
+        [mapping],
+        mapping.id,
+        { type: 'default', value: '2000-01-01', dataType: 'date' },
+        'zaak-type.datum',
+      )
+      return { id: mapping.id, list }
+    }
+    // An export doesn't hold the dialog's input.
+    const imported = (list: FieldMapping[], expression?: string): FieldMapping[] =>
+      list.map((m) => ({
+        ...m,
+        transformations: m.transformations.map((r) => ({
+          ...r,
+          solutionParams: undefined,
+          expression: expression ?? r.expression,
+        })),
+      }))
+
+    it.each([
+      ['new', (list: FieldMapping[]) => list],
+      ['imported', (list: FieldMapping[]) => imported(list)],
+    ])('uses the default for text that is no date (%s rule)', async (_, prepare) => {
+      const { id, list } = withDefault()
+      const rules = addSolution(prepare(list), id, toDate, 'zaak-type.datum')[0]!.transformations
+      expect(rules).toHaveLength(1)
+      expect(rules[0]).toMatchObject({ resolvesMismatch: 'default', alsoResolves: ['cast'] })
+      const evaluate = (datum: unknown) =>
+        jsonata(rules[0]!.expression).evaluate({ 'zaak-type': { datum } })
+      expect(await evaluate('29-12-2026')).toBe('2026-12-29')
+      expect(await evaluate('onbekend')).toBe('2000-01-01')
+      expect(await evaluate(null)).toBe('2000-01-01')
+    })
+
+    it('reads a default from an older export, which has the path without backticks', async () => {
+      const { id, list } = withDefault()
+      const old = imported(list, 'zaak-type.datum != null ? zaak-type.datum : "2000-01-01"')
+      const rule = addSolution(old, id, toDate, 'zaak-type.datum')[0]!.transformations[0]!
+      expect(await jsonata(rule.expression).evaluate({ 'zaak-type': { datum: 'onbekend' } })).toBe(
+        '2000-01-01',
+      )
+    })
+
+    it('reopens the default problem when the default value cannot be read', () => {
+      const { id, list } = withDefault()
+      const changed = imported(list, '$exists(x) ? x : "2000-01-01"')
+      const rule = addSolution(changed, id, toDate, 'zaak-type.datum')[0]!.transformations[0]!
+      expect(rule.resolvesMismatch).toBe('cast')
+      expect(rule.alsoResolves).toBeUndefined()
+    })
   })
 
   describe('setComment / removeComment', () => {

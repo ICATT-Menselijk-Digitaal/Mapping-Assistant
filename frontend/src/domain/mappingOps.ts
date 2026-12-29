@@ -27,6 +27,7 @@ import {
   buildSolutionExpression,
   buildSolutionLabel,
   buildWithFallback,
+  readDefaultValue,
 } from '@/utils/mismatchExpressions'
 import {
   claimMismatches,
@@ -334,8 +335,13 @@ export function addSolution(
   const type = SOLVES[params.type]
   const expression = buildSolutionExpression(params, sourcePath)
   const label = buildSolutionLabel(params)
-  // A static value ignores any input, so there is nothing to build on.
-  if (!current || type === 'missing-source') {
+  const solved = current ? resolvedMismatches(current) : []
+  const isOnlyDefault =
+    current?.source === 'mismatch-solution' && solved.length === 1 && solved[0] === 'default'
+  const defaultValue = isOnlyDefault ? readDefaultValue(current.expression, sourcePath ?? '') : null
+  // A static value ignores any input, so there is nothing to build on. Nor is
+  // there when the default can't be read: that problem then opens again.
+  if (!current || type === 'missing-source' || (isOnlyDefault && defaultValue === null)) {
     return setRule(list, mappingId, {
       expression,
       label,
@@ -345,9 +351,6 @@ export function addSolution(
     })
   }
 
-  const solved = resolvedMismatches(current)
-  const isOnlyDefault =
-    current.source === 'mismatch-solution' && solved.length === 1 && solved[0] === 'default'
   const currentLabel = ruleTitle(current)
   // A default already has the target's type, so a conversion goes before it.
   const merged =
@@ -356,15 +359,9 @@ export function addSolution(
           expression: buildWithFallback(current.expression, buildDefaultValue(params)),
           label: `${currentLabel} + ${label}`,
         }
-      : isOnlyDefault
+      : defaultValue !== null
         ? {
-            expression: buildWithFallback(
-              expression,
-              // An imported rule has no params; its whole expression ends in the default too.
-              current.solutionParams?.type === 'default'
-                ? buildDefaultValue(current.solutionParams)
-                : `(${current.expression})`,
-            ),
+            expression: buildWithFallback(expression, defaultValue),
             label: `${label} + ${currentLabel}`,
           }
         : {

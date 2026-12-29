@@ -171,7 +171,9 @@ const INPUT = 'mt-1 block w-full rounded border border-slate-300 px-2 py-1 text-
           <option value="date-time">Datum en tijd (2026-12-29T00:00:00Z)</option>
         </select>
       </label>
-      <p class="text-xs text-slate-500">Tekst in een andere notatie wordt leeg.</p>
+      <p class="text-xs text-slate-500">
+        Tekst in een andere notatie of een datum die niet bestaat, wordt leeg.
+      </p>
     </template>
   </MismatchDialogShell>
 </template>

@@ -47,9 +47,24 @@ export function buildDefaultValue(params: DefaultParams | StaticValueParams): st
   return buildStaticValueExpression(params.value, params.dataType ?? 'string')
 }
 
+function defaultPrefix(src: string): string {
+  return `${src} != null ? ${src} : `
+}
+
 export function buildDefaultExpression(params: DefaultParams, sourcePath: string): string {
-  const src = reference(sourcePath)
-  return `${src} != null ? ${src} : ${buildDefaultValue(params)}`
+  return defaultPrefix(reference(sourcePath)) + buildDefaultValue(params)
+}
+
+/**
+ * The value at the end of a default expression, or null when it isn't one MAP
+ * wrote. An imported rule has only its expression, not the value entered.
+ */
+export function readDefaultValue(expression: string, sourcePath: string): string | null {
+  // Older exports have the path without backticks.
+  const prefix = [reference(sourcePath), sourcePath]
+    .map(defaultPrefix)
+    .find((p) => expression.startsWith(p))
+  return prefix === undefined ? null : expression.slice(prefix.length)
 }
 
 /** One expression: convert the value, and use `fallback` when that leaves nothing. */
@@ -70,28 +85,52 @@ export function buildDateFormatExpression(params: DateFormatParams, sourcePath: 
   return `${src} != null ? ${isoToNotation(src, params.to)} : null`
 }
 
+const ISO_PICTURE = '[Y0001]-[M01]-[D01]'
+// A time may follow the date. Going to a date-time it is kept as it is, so then
+// it has to be written the ISO way.
+const ISO_PATTERNS: Record<DateNotation, string> = {
+  date: String.raw`/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/`,
+  'date-time': String.raw`/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/`,
+}
+
 const TEXT_DATES = {
-  iso: { pattern: String.raw`/^\d{4}-\d{2}-\d{2}/`, picture: null },
   'd-m-y': { pattern: String.raw`/^\d{1,2}-\d{1,2}-\d{4}$/`, picture: '[D1]-[M1]-[Y0001]' },
   'd/m/y': { pattern: String.raw`/^\d{1,2}\/\d{1,2}\/\d{4}$/`, picture: '[D1]/[M1]/[Y0001]' },
   ymd: { pattern: String.raw`/^\d{8}$/`, picture: '[Y0001][M01][D01]' },
 } as const
 
+/**
+ * Whether the date exists. $toMillis turns 31 February into 3 March, so the
+ * date must still be the same after converting it there and back.
+ */
+function dateExists(date: string, picture: string, expected = date): string {
+  return `$fromMillis($toMillis(${date}, "${picture}"), "${picture}") = ${expected}`
+}
+
 function textToDate(src: string, params: CastParams): string {
-  const { pattern, picture } = TEXT_DATES[params.sourceNotation ?? 'iso']
+  const sourceNotation = params.sourceNotation ?? 'iso'
   const notation = params.targetNotation ?? 'date'
+  let pattern: string
+  let exists: string
   let converted: string
-  if (picture !== null) {
+  if (sourceNotation === 'iso') {
+    pattern = ISO_PATTERNS[notation]
+    exists = dateExists(`$substring(${src}, 0, 10)`, ISO_PICTURE)
+    converted = isoToNotation(src, notation)
+  } else {
+    const { picture } = TEXT_DATES[sourceNotation]
+    pattern = TEXT_DATES[sourceNotation].pattern
+    // 03-04-2026 comes back as 3-4-2026.
+    const expected = sourceNotation === 'ymd' ? src : String.raw`$replace(${src}, /\b0/, "")`
+    exists = dateExists(src, picture, expected)
     const millis = `$toMillis(${src}, "${picture}")`
     converted =
       notation === 'date-time'
         ? `$fromMillis(${millis})`
-        : `$fromMillis(${millis}, "[Y0001]-[M01]-[D01]")`
-  } else {
-    converted = isoToNotation(src, notation)
+        : `$fromMillis(${millis}, "${ISO_PICTURE}")`
   }
-  // Without the pattern check a text in another notation becomes a wrong date.
-  return `${src} != null and $contains(${src}, ${pattern}) ? ${converted} : null`
+  // Without these checks a text in another notation becomes a wrong date.
+  return `${src} != null and $contains(${src}, ${pattern}) and ${exists} ? ${converted} : null`
 }
 
 function textToBoolean(src: string, params: CastParams): string {

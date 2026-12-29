@@ -106,6 +106,28 @@ describe('buildCastExpression', () => {
     ],
     // Without a check on the notation this becomes a date in 1906.
     [{ from: 'string', to: 'date', sourceNotation: 'd-m-y' }, '2026-01-01', null],
+    // Only the start is a date: adding a time would give an invalid date-time.
+    ...['2026-04-03 14:18:12', '2026-04-03xyz'].map((text) => [
+      { from: 'string', to: 'date', sourceNotation: 'iso', targetNotation: 'date-time' },
+      text,
+      null,
+    ]),
+    [
+      { from: 'string', to: 'date', sourceNotation: 'iso', targetNotation: 'date-time' },
+      '2026-04-03T14:18:12+02:00',
+      '2026-04-03T14:18:12+02:00',
+    ],
+    [{ from: 'string', to: 'date', sourceNotation: 'iso' }, '2026-04-03 14:18:12', '2026-04-03'],
+    [{ from: 'string', to: 'date', sourceNotation: 'iso' }, '2026-04-03xyz', null],
+    // Dates that don't exist: JSONata would turn 31 February into 3 March.
+    [{ from: 'string', to: 'date', sourceNotation: 'iso' }, '2026-13-45', null],
+    [{ from: 'string', to: 'date', sourceNotation: 'iso' }, '2026-02-29', null],
+    [{ from: 'string', to: 'date', sourceNotation: 'iso' }, '2028-02-29', '2028-02-29'],
+    [{ from: 'string', to: 'date', sourceNotation: 'd-m-y' }, '31-02-2026', null],
+    [{ from: 'string', to: 'date', sourceNotation: 'd-m-y' }, '00-12-2026', null],
+    [{ from: 'string', to: 'date', sourceNotation: 'd-m-y' }, '10-10-2026', '2026-10-10'],
+    [{ from: 'string', to: 'date', sourceNotation: 'd/m/y' }, '31/04/2026', null],
+    [{ from: 'string', to: 'date', sourceNotation: 'ymd' }, '20260231', null],
     [{ from: 'number', to: 'string' }, 7, '7'],
     [{ from: 'boolean', to: 'string' }, false, 'false'],
     [{ from: 'date', to: 'string' }, '2026-04-03', '2026-04-03'],

@@ -54,7 +54,7 @@ Klik bij een probleem op **Oplossen**. MAP vraagt alleen wat nodig is en maakt d
 | Optioneel naar verplicht | Een standaardwaarde die past bij het doelveld | Is de bron leeg, dan wordt deze waarde gebruikt |
 | Tekst naar getal | Of de getallen een punt of een komma gebruiken | De tekst wordt een getal. Tekst die geen getal is, geeft een fout tijdens de migratie |
 | Tekst naar ja/nee | Welke teksten ja en nee betekenen, en wat elke andere tekst wordt | `ja` wordt bijvoorbeeld `true` |
-| Tekst naar datum | Hoe de datum nu is geschreven | De datum in de juiste notatie. Tekst in een andere notatie wordt leeg |
+| Tekst naar datum | Hoe de datum nu is geschreven | De datum in de juiste notatie. Tekst in een andere notatie of een datum die niet bestaat, wordt leeg |
 | Datum naar datum en tijd | Niets | De tijd wordt 00:00 (UTC) |
 | Datum en tijd naar datum | Niets | De tijd vervalt |
 | Getal naar ja/nee | Niets | 0 wordt nee, elk ander getal wordt ja |
