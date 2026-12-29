@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { serializeMappingSet } from '../exportSerializer'
 import { makeAlternativeStorageRule } from '@/domain/mappingOps'
+import { createTargetSpec } from '@/domain/targetSpecs'
 import { buildSchema, type SchemaFieldNode } from '@/domain/schema'
 import type { FieldMapping, TransformationRule } from '@/types'
 
@@ -60,8 +61,8 @@ describe('serializeMappingSet', () => {
   // Scenario: The export records the exact moment it was produced
   it('writes the export version and an Amsterdam timestamp into a metadata block', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: 'https://example.com/src.json' },
-      target: { schema: targetSchema, sourceUrl: 'https://example.com/tgt.json' },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings,
       aiStats: emptyAiStats,
       exportVersion: 3,
@@ -72,8 +73,8 @@ describe('serializeMappingSet', () => {
 
   it('replaces the former top-level version and exportedAt fields', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [],
       aiStats: emptyAiStats,
     })
@@ -83,49 +84,45 @@ describe('serializeMappingSet', () => {
 
   it('defaults to export version 1 when no version is supplied', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [],
       aiStats: emptyAiStats,
     })
     expect(result.metadata.exportVersion).toBe(1)
   })
 
-  it('serialises schemas as URL only (no fields key) when sourceUrl is present', () => {
+  it('exports the full OpenAPI spec and never a source URL', () => {
+    const spec = { openapi: '3.0.0', components: { schemas: { Zaak: { type: 'object' } } } }
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: 'https://example.com/src.json' },
-      target: { schema: targetSchema, sourceUrl: 'https://example.com/tgt.json' },
+      source: { schema: sourceSchema, rawSpec: spec },
+      target: {
+        schema: targetSchema,
+        specs: [createTargetSpec([], { schema: targetSchema, rawSpec: spec })],
+      },
       mappings: [],
       aiStats: emptyAiStats,
     })
-    expect(result.sourceSchema).toEqual({
-      name: 'Source',
-      sourceUrl: 'https://example.com/src.json',
-    })
-    expect(result.targetSchema).toEqual({
-      name: 'Target',
-      sourceUrl: 'https://example.com/tgt.json',
-    })
-    expect('fields' in result.sourceSchema).toBe(false)
-    expect('fields' in result.targetSchema).toBe(false)
+    expect(result.sourceSchema).toEqual({ name: 'Source', openApiSpec: spec })
+    expect(result.targetSchemas).toEqual([{ id: 'target', name: 'Target', openApiSpec: spec }])
   })
 
-  it('falls back to parsed fields snapshot when a schema was loaded from file (no URL)', () => {
+  it('falls back to the parsed fields when there is no spec (set from an older export)', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: 'https://example.com/tgt.json' },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [],
       aiStats: emptyAiStats,
     })
-    expect(result.sourceSchema.sourceUrl).toBeNull()
     expect(result.sourceSchema.fields).toHaveLength(2)
-    expect('fields' in result.targetSchema).toBe(false)
+    expect(result.sourceSchema).not.toHaveProperty('openApiSpec')
+    expect(result.sourceSchema).not.toHaveProperty('sourceUrl')
   })
 
   it('exports mismatch-solution rules with the resolvesMismatch type preserved', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings,
       aiStats: emptyAiStats,
     })
@@ -145,8 +142,8 @@ describe('serializeMappingSet', () => {
 
   it('strips id and solutionParams from exported rules', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings,
       aiStats: emptyAiStats,
     })
@@ -157,8 +154,8 @@ describe('serializeMappingSet', () => {
 
   it('omits resolvesMismatch on rules that do not resolve a mismatch', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings,
       aiStats: emptyAiStats,
     })
@@ -168,8 +165,8 @@ describe('serializeMappingSet', () => {
 
   it('includes aiExplanation only when the rule source is ai', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings,
       aiStats: emptyAiStats,
     })
@@ -185,8 +182,8 @@ describe('serializeMappingSet', () => {
 
   it('does not include a status field on exported mappings', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings,
       aiStats: emptyAiStats,
     })
@@ -197,8 +194,8 @@ describe('serializeMappingSet', () => {
 
   it('includes AI suggestion statistics verbatim', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [],
       aiStats: { totalGenerated: 7, accepted: 3, rejected: 2, rejectedPairs: ['a::b', 'c::d'] },
     })
@@ -212,8 +209,8 @@ describe('serializeMappingSet', () => {
 
   it('does not include a derivable mappings stats block', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings,
       aiStats: emptyAiStats,
     })
@@ -222,8 +219,8 @@ describe('serializeMappingSet', () => {
 
   it('produces an empty fieldMappings list when no mappings are provided', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [],
       aiStats: emptyAiStats,
     })
@@ -244,8 +241,8 @@ describe('serializeMappingSet', () => {
       },
     ]
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: withComment,
       aiStats: emptyAiStats,
     })
@@ -255,8 +252,8 @@ describe('serializeMappingSet', () => {
 
   it('omits comment and commentedAt when absent', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings,
       aiStats: emptyAiStats,
     })
@@ -266,8 +263,8 @@ describe('serializeMappingSet', () => {
 
   it('uses the provided exportedAt when supplied (deterministic for tests)', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [],
       aiStats: emptyAiStats,
       exportedAt: '2026-10-14T09:32:00.000Z',
@@ -295,8 +292,8 @@ describe('serializeMappingSet', () => {
       status: 'confirmed',
     }
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [sourceless],
       aiStats: emptyAiStats,
     })
@@ -318,8 +315,8 @@ describe('serializeMappingSet', () => {
       status: 'confirmed',
     }
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [targetless],
       aiStats: emptyAiStats,
     })
@@ -333,8 +330,8 @@ describe('serializeMappingSet', () => {
 
   it('exports an unnamed target-less coupling without an alternativeStorage field', () => {
     const result = serializeMappingSet({
-      source: { schema: sourceSchema, sourceUrl: null },
-      target: { schema: targetSchema, sourceUrl: null },
+      source: { schema: sourceSchema, rawSpec: null },
+      target: { schema: targetSchema, specs: [] },
       mappings: [
         {
           id: 'm5',

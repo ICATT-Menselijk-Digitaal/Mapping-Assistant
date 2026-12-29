@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import type { SchemaField, AiSuggestion } from '@/types'
-import type { Schema } from '@/domain/schema'
+import type { Schema, SchemaSpec } from '@/domain/schema'
+import { splitFieldId } from '@/domain/targetSpecs'
 import { useMappings } from '@/composables/useMappings'
 import { useApiKey } from '@/composables/useApiKey'
 import { aiStatsResource } from '@/api/resources'
@@ -34,6 +35,29 @@ function isValidReasoning(reasoning: unknown): reasoning is string {
   if (trimmed.length < MIN_REASONING_LENGTH) return false
   const lower = trimmed.toLowerCase()
   return !GENERIC_FILLER_PHRASES.some((phrase) => lower.includes(phrase))
+}
+
+/**
+ * The target field a suggestion means, or undefined when that is unclear. The
+ * same path can exist in several APIs, so the API the AI names has to match; if
+ * it names none, the path may only occur in one of them.
+ */
+function resolveTargetField(
+  suggestion: { targetField: string; targetApi?: unknown },
+  targetFields: readonly SchemaField[],
+  specs: readonly SchemaSpec[],
+): SchemaField | undefined {
+  const { targetField, targetApi } = suggestion
+  let candidates = targetFields
+  if (specs.length > 1 && typeof targetApi === 'string' && targetApi.trim()) {
+    const spec = specs.find((s) => s.name === targetApi.trim())
+    if (!spec) return undefined
+    candidates = targetFields.filter((f) => f.specId === spec.id)
+  }
+  const matches = candidates.filter((f) => f.path === targetField || f.name === targetField)
+  const exact = matches.filter((f) => f.path === targetField)
+  const best = exact.length > 0 ? exact : matches
+  return new Set(best.map((f) => f.specId)).size > 1 ? undefined : best[0]
 }
 
 export const useAISuggestions = defineStore('aiSuggestions', () => {
@@ -108,9 +132,14 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
   })
   const rejectedPairs = computed(() => new Set(aiStatsResource.state.value.rejectedPairs))
 
+  // What to leave out of the running request's answer: a schema can be removed
+  // while the AI is still working on it.
+  let keepFromRun: ((s: AiSuggestion) => boolean)[] = []
+
   async function generateSuggestions(
     sourceFields: SchemaField[],
     unmappedTargetFields: SchemaField[],
+    targetSpecs: readonly SchemaSpec[] = [],
   ): Promise<AiSuggestion[]> {
     console.log('[AI] generateSuggestions called', {
       sourceCount: sourceFields.length,
@@ -124,6 +153,7 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
 
     isLoading.value = true
     error.value = null
+    keepFromRun = []
 
     const apiKey = await useApiKey().getKey()
     if (!apiKey) {
@@ -139,10 +169,24 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
       maxLength: f.maxLength,
     })
     const sourceEntries = sourceFields.map(toFieldEntry)
-    const targetEntries = unmappedTargetFields.map(toFieldEntry)
+    const specNames = new Map(targetSpecs.map((s) => [s.id, s.name]))
+    const targetEntries = unmappedTargetFields.map((f) => ({
+      // The API the field lives in; undefined (left out) when it isn't known.
+      api: f.specId === undefined ? undefined : specNames.get(f.specId),
+      ...toFieldEntry(f),
+    }))
 
-    const systemPrompt =
+    const basePrompt =
       'You are a field mapping assistant. Given source and target schema fields (each with a path, optional description, data type, required flag, and optional max length), suggest the best one-to-one mappings. Take each field\'s data type, required flag, and max length into account: when a candidate pair has a type or constraint mismatch (for example different data types, a stricter max length, or a required/optional difference), score it lower than an equivalent same-type match with no mismatch. Return a JSON object with a "suggestions" array where each item has "sourceField" (path), "targetField" (path), "confidenceScore" (number 0.0-1.0), and "reasoning" (concise Dutch text explaining why these two specific fields were paired, shown directly to the administrator. Structure: one short sentence stating the similarity, and, only when there is a type or constraint mismatch, a second sentence starting with "Let op:" naming the source field\'s type and constraint and the target field\'s type and constraint, for example "Let op: bronveld van type string zonder maximale lengte, doelveld is zelfde type maar heeft maximale lengte 80."). Only return valid JSON, no markdown.'
+
+    const apiPrompt =
+      targetSpecs.length === 0
+        ? ''
+        : ' Each target field has an "api": the name of the API specification it belongs to. Use the purpose of that API as context for what the field means, and add "targetApi" (the exact "api" value of the chosen target field) to every suggestion.' +
+          (targetSpecs.length > 1
+            ? ' There are several target APIs and the same path can occur in more than one of them: pick the field in the API whose purpose fits the source field, and mention that API in the reasoning when it was decisive. One source field may be mapped to fields in different target APIs when it is needed in each.'
+            : '')
+    const systemPrompt = basePrompt + apiPrompt
 
     const userMessage = `Source fields: ${JSON.stringify(sourceEntries)}\n\nUnmapped target fields: ${JSON.stringify(targetEntries)}\n\nReturn JSON suggestions.`
 
@@ -182,27 +226,27 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
 
       const rejectedSet = rejectedPairs.value
       let droppedForReasoning = 0
-      const resolved: AiSuggestion[] = apiSuggestions.reduce<AiSuggestion[]>((acc, s) => {
-        const src = sourceFields.find((f) => f.path === s.sourceField || f.name === s.sourceField)
-        const tgt = unmappedTargetFields.find(
-          (f) => f.path === s.targetField || f.name === s.targetField,
-        )
-        if (!src || !tgt) return acc
-        if (rejectedSet.has(`${src.id}::${tgt.id}`)) return acc
-        if (!isValidReasoning(s.reasoning)) {
-          droppedForReasoning++
+      const resolved: AiSuggestion[] = apiSuggestions
+        .reduce<AiSuggestion[]>((acc, s) => {
+          const src = sourceFields.find((f) => f.path === s.sourceField || f.name === s.sourceField)
+          const tgt = resolveTargetField(s, unmappedTargetFields, targetSpecs)
+          if (!src || !tgt) return acc
+          if (rejectedSet.has(`${src.id}::${tgt.id}`)) return acc
+          if (!isValidReasoning(s.reasoning)) {
+            droppedForReasoning++
+            return acc
+          }
+          acc.push({
+            id: crypto.randomUUID() as string,
+            sourceFieldId: src.id,
+            targetFieldId: tgt.id,
+            confidenceScore: Math.max(0, Math.min(1, s.confidenceScore)),
+            reasoning: s.reasoning.trim(),
+            status: 'pending',
+          })
           return acc
-        }
-        acc.push({
-          id: crypto.randomUUID() as string,
-          sourceFieldId: src.id,
-          targetFieldId: tgt.id,
-          confidenceScore: Math.max(0, Math.min(1, s.confidenceScore)),
-          reasoning: s.reasoning.trim(),
-          status: 'pending',
-        })
-        return acc
-      }, [])
+        }, [])
+        .filter((s) => keepFromRun.every((keep) => keep(s)))
 
       console.log('[AI] Suggestions', {
         suggestions: resolved.map((s) => ({
@@ -220,11 +264,13 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
 
       const aboveMin = resolved.filter((s) => s.confidenceScore >= MIN_CONFIDENCE_THRESHOLD)
 
+      // The limit counts per target API, so one API can't push out the match in another.
       const bySource = new Map<string, AiSuggestion[]>()
       for (const s of aboveMin) {
-        const bucket = bySource.get(s.sourceFieldId) ?? []
+        const key = `${s.sourceFieldId}::${splitFieldId(s.targetFieldId).specId ?? ''}`
+        const bucket = bySource.get(key) ?? []
         bucket.push(s)
-        bySource.set(s.sourceFieldId, bucket)
+        bySource.set(key, bucket)
       }
       const topSuggestions = [...bySource.values()].flatMap((arr) =>
         arr
@@ -292,6 +338,24 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
     }))
   }
 
+  function keepSuggestions(keep: (s: AiSuggestion) => boolean): void {
+    keepFromRun.push(keep)
+    suggestions.value = suggestions.value.filter(keep)
+    lowConfidenceSuggestions.value = lowConfidenceSuggestions.value.filter(keep)
+    const open = [...suggestions.value, ...lowConfidenceSuggestions.value]
+    if (!open.some((s) => s.id === tracedSuggestionId.value)) tracedSuggestionId.value = null
+  }
+
+  /** Drop open suggestions for a target spec that is being removed. */
+  function removeSuggestionsOfSpec(specId: string): void {
+    keepSuggestions((s) => splitFieldId(s.targetFieldId).specId !== specId)
+  }
+
+  /** Drop all open suggestions, for when the source spec is removed. */
+  function removeAllSuggestions(): void {
+    keepSuggestions(() => false)
+  }
+
   function restoreStatistics(stats: ExportedAIStatistics): void {
     suggestions.value = []
     lowConfidenceSuggestions.value = []
@@ -319,6 +383,8 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
     acceptSuggestion,
     rejectSuggestion,
     traceSuggestion,
+    removeSuggestionsOfSpec,
+    removeAllSuggestions,
     restoreStatistics,
   }
 })

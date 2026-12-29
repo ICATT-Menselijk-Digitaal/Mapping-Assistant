@@ -53,6 +53,11 @@ All components live under `frontend/src/components/canvas/`.
 |---|---|---|
 | Mapping canvas | `canvas/MappingCanvas.vue` | Hosts source column, target column, and SVG overlay side by side |
 | Source / target schema panel | `canvas/SourceSchemaPanel.vue` | Scrollable, filterable field tree; used for both sides |
+| Spec section | `canvas/SourceSchemaPanel.vue` | One collapsible section per loaded spec (one on the source side, any number on the target side), with a sticky header (name, mapped count, remove) and a left border in the spec's colour |
+| Spec badge | `canvas/SpecBadge.vue` | Names the target spec of a field, in its colour; on coupling rows and AI cards only with two or more specs |
+| Spec filter | `canvas/SpecFilter.vue` | Chips to show one or more target specs; hidden with fewer than two |
+| Target spec loader | `canvas/TargetSpecLoader.vue` | File / URL form for the first target spec and for "+ Schema" |
+| Remove spec dialog | `canvas/RemoveSpecConfirmDialog.vue` | Confirms removing the source spec or a target spec, with the number of couplings that go with it |
 | Schema column header | `canvas/SchemaColumnHeader.vue` | Title bar above a schema panel; accepts `side="source"` or `side="target"` |
 | Connection lines | `canvas/ConnectionLines.vue` | Absolutely positioned `<svg>` rendering bezier curves between `[data-field-id]` elements; `aria-hidden="true"` |
 | Mapping overview | `canvas/MappingOverview.vue` | Right sidebar; tabs between mapping list and AI suggestions |
@@ -103,7 +108,7 @@ No automated a11y test suite exists. Current approach is manual `aria-*` usage:
 - `aria-hidden="true"` — SVG overlay (`ConnectionLines.vue`) and decorative icon SVGs
 - `aria-label` — search inputs, icon-only buttons (clear, close, delete)
 - `aria-selected` — `FieldNode.vue` for field selection state
-- `aria-pressed` — `MismatchCard.vue` toggle button
+- `aria-pressed` — `MismatchCard.vue` toggle button, `SpecFilter.vue` chips
 - `role="alert"` — import error toasts
 - `role="status"` — import warning toasts and validation badges
 - `role="group"` — filter button group in `SourceSchemaPanel.vue`
@@ -128,7 +133,7 @@ The orientation sketch (`docs/design/orientation-design.png`) shows the intended
 
 What the sketch shows:
 - **Left panel** — source schema (e-Suite) as an expandable field tree; each field shows name, data type (str/num/obj/arr/date/enum) and a REQ badge for required fields
-- **Centre panel** — target schema (OpenZaak) with the same layout; connection lines run from source field to target field
+- **Centre panel** — target schema (OpenZaak) with the same layout; connection lines run from source field to target field. Not in the sketch: several target specs can be loaded, each in its own coloured section
 - **Right panel** — mapping overview with active couplings, status (OK / Warning), transformation rules, and an "Unmapped Required Fields" section
 - **Top bar** — Export, Clear, and Auto-Map actions
 <!-- MANUAL ADDITIONS END -->

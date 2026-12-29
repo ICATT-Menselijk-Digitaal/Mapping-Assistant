@@ -35,6 +35,7 @@ function buildPrompt(
   sourceField: SchemaField,
   targetField: SchemaField,
   existingRules: TransformationRule[],
+  targetApi: string | undefined,
 ): string {
   const mismatches = analyze(sourceField, targetField).mismatches
   const mismatchLines =
@@ -49,7 +50,7 @@ function buildPrompt(
 2. Eventuele extra problemen oplost die jij zelf signaleert op basis van de veldnamen, types en beschrijvingen.
 
 Bronveld: ${fieldDesc(sourceField)}
-Doelveld: ${fieldDesc(targetField)}
+Doelveld: ${fieldDesc(targetField)}${targetApi ? `\nAPI van het doelveld: ${targetApi}` : ''}
 
 Gedetecteerde problemen:
 ${mismatchLines}
@@ -87,6 +88,7 @@ export const useTransformationSuggestions = defineStore('transformationSuggestio
     sourceField: SchemaField,
     targetField: SchemaField,
     existingRules: TransformationRule[],
+    targetApi?: string,
   ): Promise<void> {
     loadingMappingIds.value = new Set(loadingMappingIds.value).add(mappingId)
 
@@ -98,7 +100,7 @@ export const useTransformationSuggestions = defineStore('transformationSuggestio
       return
     }
 
-    const prompt = buildPrompt(sourceField, targetField, existingRules)
+    const prompt = buildPrompt(sourceField, targetField, existingRules, targetApi)
     console.log(`[AI Suggestie] Prompt:\n${prompt}`)
 
     try {

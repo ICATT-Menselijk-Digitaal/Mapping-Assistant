@@ -1,13 +1,21 @@
 import type { Schema, SchemaField } from '@/domain/schema'
 import type { FieldMapping, MismatchType, RuleSource, TransformationRule } from '@/types'
 import { alternativeStorageName } from '@/domain/mappingOps'
+import { splitFieldId, targetPathOf, type TargetSpec } from '@/domain/targetSpecs'
 import { formatAmsterdamTime } from './amsterdamTime'
 
 export interface ExportedSchema {
   name: string
-  sourceUrl: string | null
-  // Snapshot present only when sourceUrl is null (file-loaded); reload from URL otherwise.
+  // The full OpenAPI spec, so the file never depends on a live URL.
+  openApiSpec?: unknown
+  // Parsed fields, only when there is no spec: a set that came from an older
+  // export which carried fields but no spec.
   fields?: SchemaField[]
+}
+
+/** One target API spec; `id` is what `ExportedFieldMapping.targetSchemaId` refers to. */
+export interface ExportedTargetSchema extends ExportedSchema {
+  id: string
 }
 
 export interface ExportedTransformationRule {
@@ -24,6 +32,9 @@ export interface ExportedFieldMapping {
   // null for a source-less ("default-value") coupling — a target field with
   // no source counterpart. Always a string in exports from before Feature #163.
   sourceField: string | null
+  // The target schema (`targetSchemas[].id`) `targetField` belongs to. Paths are
+  // only unique within one spec. Absent when targetField is null.
+  targetSchemaId?: string
   // null for a target-less ("alternative-storage") coupling — a source field
   // whose value goes to alternative storage instead (Feature #194). Always a
   // string in exports from before Feature #194.
@@ -65,14 +76,25 @@ export interface ExportMetaState {
 export interface MappingSetExport {
   metadata: ExportMetadata
   sourceSchema: ExportedSchema
-  targetSchema: ExportedSchema
+  targetSchemas: ExportedTargetSchema[]
   fieldMappings: ExportedFieldMapping[]
   statistics: ExportStatistics
 }
 
+export interface SerializeSchemaInput {
+  schema: Schema
+  rawSpec: unknown | null
+}
+
+export interface SerializeTargetInput {
+  /** The merged target schema the couplings refer to. */
+  schema: Schema
+  specs: readonly TargetSpec[]
+}
+
 export interface SerializeInput {
-  source: { schema: Schema; sourceUrl: string | null }
-  target: { schema: Schema; sourceUrl: string | null }
+  source: SerializeSchemaInput
+  target: SerializeTargetInput
   mappings: FieldMapping[]
   aiStats: ExportedAIStatistics
   // Optional so tests that don't care about versioning can omit it; a standalone
@@ -96,11 +118,13 @@ function exportTransformationRule(rule: TransformationRule): ExportedTransformat
   return out
 }
 
-function serializeSchema(schema: Schema, sourceUrl: string | null): ExportedSchema {
-  if (sourceUrl === null) {
-    return { name: schema.name, sourceUrl: null, fields: [...schema.all()] }
-  }
-  return { name: schema.name, sourceUrl }
+function serializeSchema({ schema, rawSpec }: SerializeSchemaInput): ExportedSchema {
+  if (rawSpec === null) return { name: schema.name, fields: [...schema.all()] }
+  return { name: schema.name, openApiSpec: rawSpec }
+}
+
+function serializeTargetSpec(spec: TargetSpec): ExportedTargetSchema {
+  return { id: spec.id, ...serializeSchema(spec), name: spec.name }
 }
 
 function exportFieldMapping(
@@ -108,15 +132,14 @@ function exportFieldMapping(
   source: { schema: Schema },
   target: { schema: Schema },
 ): ExportedFieldMapping {
+  const targetSchemaId = m.targetFieldId === null ? null : splitFieldId(m.targetFieldId).specId
   const out: ExportedFieldMapping = {
     sourceField:
       m.sourceFieldId === null
         ? null
         : (source.schema.byId(m.sourceFieldId)?.path ?? m.sourceFieldId),
-    targetField:
-      m.targetFieldId === null
-        ? null
-        : (target.schema.byId(m.targetFieldId)?.path ?? m.targetFieldId),
+    ...(targetSchemaId !== null ? { targetSchemaId } : {}),
+    targetField: m.targetFieldId === null ? null : targetPathOf(target.schema, m.targetFieldId),
     // The alternative storage name is exported as its own field below, not
     // as a rule: the migration tool has nothing to compute for it.
     transformations: m.transformations
@@ -137,8 +160,8 @@ export function serializeMappingSet(input: SerializeInput): MappingSetExport {
       exportVersion: input.exportVersion ?? 1,
       exportedAt: input.exportedAt ?? formatAmsterdamTime(),
     },
-    sourceSchema: serializeSchema(source.schema, source.sourceUrl),
-    targetSchema: serializeSchema(target.schema, target.sourceUrl),
+    sourceSchema: serializeSchema(source),
+    targetSchemas: target.specs.map(serializeTargetSpec),
     fieldMappings: mappings.map((m) => exportFieldMapping(m, source, target)),
     statistics: { ai: aiStats },
   }

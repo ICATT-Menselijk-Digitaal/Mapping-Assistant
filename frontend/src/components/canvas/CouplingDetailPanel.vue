@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Schema } from '@/domain/schema'
+import { specOfField } from '@/domain/targetSpecs'
 import { useMappings } from '@/composables/useMappings'
 import { useTransformationSuggestions } from '@/composables/useTransformationSuggestions'
 import {
@@ -25,6 +26,7 @@ import DateFormatDialog from './DateFormatDialog.vue'
 import StaticValueDialog from './StaticValueDialog.vue'
 import AlternativeStorageDialog from './AlternativeStorageDialog.vue'
 import FieldPath from './FieldPath.vue'
+import SpecBadge from './SpecBadge.vue'
 
 const props = defineProps<{
   sourceSchema: Schema
@@ -66,6 +68,10 @@ const targetField = computed(() =>
   selectedMapping.value?.targetFieldId
     ? (props.targetSchema.byId(selectedMapping.value.targetFieldId) ?? null)
     : null,
+)
+
+const targetSpec = computed(() =>
+  specOfField(props.targetSchema, selectedMapping.value?.targetFieldId ?? null),
 )
 
 // Both sides are accounted for: each one is either a resolved field or
@@ -153,6 +159,7 @@ async function requestAiSuggestion() {
     sourceField.value,
     targetField.value,
     selectedMapping.value.transformations,
+    targetSpec.value?.name,
   )
 }
 
@@ -283,7 +290,10 @@ function cancelRemoveComment() {
 
       <!-- Target field -->
       <div class="px-4 pt-2 pb-4" data-testid="detail-target-field">
-        <p class="text-[11px] uppercase tracking-wide text-slate-400 mb-1">Doelveld</p>
+        <div class="flex items-center gap-2 mb-1">
+          <p class="text-[11px] uppercase tracking-wide text-slate-400 shrink-0">Doelveld</p>
+          <SpecBadge v-if="targetSpec" :spec="targetSpec" />
+        </div>
         <div v-if="targetField" class="flex items-center gap-2">
           <span
             class="font-mono text-sm text-[color:var(--color-destination)] flex-1 min-w-0 break-words hyphens-none"

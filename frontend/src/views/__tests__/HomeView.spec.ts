@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import HomeView from '../HomeView.vue'
+import * as localBackend from '@/api/localBackend'
+import { EMPTY_SCHEMA } from '@/domain/schema'
+import { useMappings } from '@/composables/useMappings'
 import { usePanelDetach } from '@/composables/usePanelDetach'
 import { usePanelSync, getMainWindowSessionId } from '@/composables/usePanelSync'
 
@@ -33,7 +36,11 @@ const stubs = {
       '<div data-testid="mapping-overview"><button data-testid="detach-koppelingen-panel" @click="$emit(\'detach\')" /></div>',
   },
   CouplingDetailPanel: true,
-  ImportButton: true,
+  ImportButton: {
+    name: 'ImportButton',
+    emits: ['file-selected'],
+    template: '<div />',
+  },
   ExportButton: true,
   ResizableSplit: {
     template: '<div data-testid="resizable-split"><slot name="left" /><slot name="right" /></div>',
@@ -129,5 +136,84 @@ describe('HomeView — detachable Koppelingspaneel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="mapping-overview"]').exists()).toBe(false)
+  })
+})
+
+describe('HomeView — import confirmation', () => {
+  const overlay = '[data-testid="import-confirm-overlay"]'
+  const importFile = () =>
+    new File(
+      [
+        JSON.stringify({
+          metadata: { exportVersion: 1, exportedAt: '2026-10-14 11:32:00' },
+          sourceSchema: { name: 'Bron', fields: [] },
+          targetSchema: { name: 'Doel', fields: [] },
+          fieldMappings: [{ sourceField: 'nieuw', targetField: 'nieuw', transformations: [] }],
+        }),
+      ],
+      'set.json',
+    )
+  const sourceIds = () => useMappings().mappings.map((m) => m.sourceFieldId)
+
+  async function selectFile(wrapper: VueWrapper) {
+    wrapper.findComponent({ name: 'ImportButton' }).vm.$emit('file-selected', importFile())
+    await flushPromises()
+  }
+
+  it('imports right away when there is no work to lose', async () => {
+    const wrapper = await mountHome()
+    useMappings().mappings.forEach((m) => useMappings().removeMapping(m.id))
+    await selectFile(wrapper)
+
+    expect(wrapper.find(overlay).exists()).toBe(false)
+    await vi.waitFor(() => expect(sourceIds()).toEqual(['nieuw']))
+  })
+
+  it('warns first and keeps the current work on cancel', async () => {
+    const wrapper = await mountHome()
+    useMappings().restoreMappings([], EMPTY_SCHEMA, EMPTY_SCHEMA)
+    useMappings().createMapping({ sourceFieldId: 'oud', targetFieldId: 'oud' })
+    await selectFile(wrapper)
+
+    expect(wrapper.find(overlay).text()).toContain('gaan je huidige')
+    expect(sourceIds()).toEqual(['oud'])
+
+    await wrapper.find(`${overlay} [data-testid="cancel-button"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(overlay).exists()).toBe(false)
+    expect(sourceIds()).toEqual(['oud'])
+  })
+
+  it('replaces the current work after confirming', async () => {
+    const wrapper = await mountHome()
+    useMappings().restoreMappings([], EMPTY_SCHEMA, EMPTY_SCHEMA)
+    useMappings().createMapping({ sourceFieldId: 'oud', targetFieldId: 'oud' })
+    await selectFile(wrapper)
+    await wrapper.find(`${overlay} [data-testid="save-button"]`).trigger('click')
+
+    await vi.waitFor(() => expect(sourceIds()).toEqual(['nieuw']))
+    expect(wrapper.find(overlay).exists()).toBe(false)
+  })
+})
+
+describe('HomeView — stored data that cannot be loaded', () => {
+  it('shows an error, and asks before an import replaces that data', async () => {
+    vi.spyOn(localBackend, 'getVersioned').mockRejectedValue(new Error('read failed'))
+    const wrapper = await mountHome()
+
+    expect(wrapper.find('[data-testid="storage-load-error-banner"]').text()).toContain(
+      'konden niet worden geladen',
+    )
+
+    wrapper
+      .findComponent({ name: 'ImportButton' })
+      .vm.$emit('file-selected', new File(['{}'], 'set.json'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="import-confirm-overlay"]').exists()).toBe(true)
+  })
+
+  it('shows no error when loading succeeds', async () => {
+    const wrapper = await mountHome()
+    expect(wrapper.find('[data-testid="storage-load-error-banner"]').exists()).toBe(false)
   })
 })

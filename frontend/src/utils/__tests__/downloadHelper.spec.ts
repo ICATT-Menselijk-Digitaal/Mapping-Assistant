@@ -33,7 +33,7 @@ describe('downloadAsJson', () => {
     const data = {
       version: '1.0',
       sourceSchema: { name: 'src', fields: [] },
-      targetSchema: { name: 'tgt', fields: [] },
+      targetSchemas: [{ id: 'tgt', name: 'tgt', fields: [] }],
       fieldMappings: [{ sourceField: 'a', targetField: 'b' }],
     }
 
@@ -70,7 +70,7 @@ describe('downloadAsJson', () => {
     const data = {
       version: '1.0',
       sourceSchema: { name: 'src', fields: [] },
-      targetSchema: { name: 'tgt', fields: [] },
+      targetSchemas: [{ id: 'tgt', name: 'tgt', fields: [] }],
       fieldMappings: [],
     }
 

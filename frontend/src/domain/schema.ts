@@ -7,8 +7,21 @@ export interface SchemaFieldNode extends SchemaField {
   children?: SchemaFieldNode[]
 }
 
+/** An API spec a schema is made of, as shown in the UI. */
+export interface SchemaSpec {
+  readonly id: string
+  readonly name: string
+  /** CSS hex colour identifying this spec in the panels and connection lines. */
+  readonly color: string
+}
+
 export interface Schema {
   readonly name: string
+  /**
+   * The specs shown as sections in the schema panel: every loaded one on the
+   * target side, at most one on the source side. Empty when nothing is loaded.
+   */
+  readonly specs: readonly SchemaSpec[]
   readonly roots: readonly SchemaField[]
   byId(id: string): SchemaField | undefined
   has(id: string): boolean
@@ -23,7 +36,11 @@ function stripChildren(node: SchemaFieldNode): SchemaField {
   return rest
 }
 
-export function buildSchema(name: string, tree: readonly SchemaFieldNode[]): Schema {
+export function buildSchema(
+  name: string,
+  tree: readonly SchemaFieldNode[],
+  specs: readonly SchemaSpec[] = [],
+): Schema {
   const byId = new Map<string, SchemaField>()
   const parentOf = new Map<string, string>()
   const childrenOf = new Map<string, SchemaField[]>()
@@ -48,6 +65,7 @@ export function buildSchema(name: string, tree: readonly SchemaFieldNode[]): Sch
 
   const schema: Schema = {
     name,
+    specs,
     roots: Object.freeze(rootFields),
     byId: (id) => byId.get(id),
     has: (id) => byId.has(id),
@@ -70,6 +88,11 @@ export function buildSchema(name: string, tree: readonly SchemaFieldNode[]): Sch
     },
   }
   return Object.freeze(schema)
+}
+
+/** The same schema, shown under a header for `spec`. Field ids stay as they are. */
+export function withSpec(schema: Schema, spec: SchemaSpec): Schema {
+  return Object.freeze({ ...schema, specs: [spec] })
 }
 
 export const EMPTY_SCHEMA: Schema = buildSchema('', [])

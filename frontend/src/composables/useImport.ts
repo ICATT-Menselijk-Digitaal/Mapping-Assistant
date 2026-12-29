@@ -1,13 +1,16 @@
 import { ref } from 'vue'
-import { exportMetaResource } from '@/api/resources'
+import { discardUnreadableData, exportMetaResource, type SchemaSnapshot } from '@/api/resources'
+import type { TargetSpec } from '@/domain/targetSpecs'
 import type { MappingSetImported } from '@/domain/events/MappingSetImported'
 import type { ExportMetaState, MappingSetExport } from '@/utils/exportSerializer'
 import { deserializeMappingSet, ImportFormatError } from '@/utils/importDeserializer'
 import { useMappings } from './useMappings'
 import { useAISuggestions } from './useAISuggestions'
-import type { useSchemaSide } from './useSchemaSide'
+import type { useSourceSchema } from './useSourceSchema'
+import type { useTargetSpecs } from './useTargetSpecs'
 
-export type SchemaSideHandle = ReturnType<typeof useSchemaSide>
+export type SourceSchemaHandle = ReturnType<typeof useSourceSchema>
+export type TargetSpecsHandle = ReturnType<typeof useTargetSpecs>
 
 export function useImport() {
   const lastEvent = ref<MappingSetImported | null>(null)
@@ -16,8 +19,8 @@ export function useImport() {
 
   async function importMappingSet(
     file: File,
-    source: SchemaSideHandle,
-    target: SchemaSideHandle,
+    source: SourceSchemaHandle,
+    target: TargetSpecsHandle,
   ): Promise<MappingSetExport | null> {
     error.value = null
     warnings.value = []
@@ -33,10 +36,14 @@ export function useImport() {
 
     let payload: MappingSetExport
     let exportMeta: ExportMetaState
+    let sourceSnapshot: SchemaSnapshot
+    let targetSpecs: TargetSpec[]
     try {
       const result = deserializeMappingSet(parsed)
       payload = result.payload
       exportMeta = result.exportMeta
+      sourceSnapshot = source.snapshotFromExport(payload.sourceSchema)
+      targetSpecs = target.specsFromExport(payload.targetSchemas)
       warnings.value = result.warnings
     } catch (e) {
       if (e instanceof ImportFormatError) {
@@ -46,11 +53,19 @@ export function useImport() {
       throw e
     }
 
-    await source.restoreFromExport(payload.sourceSchema)
-    await target.restoreFromExport(payload.targetSchema)
+    // Everything above can fail and leaves the workspace untouched; from here
+    // on the whole workspace is replaced.
+    discardUnreadableData()
+    source.restore(sourceSnapshot)
+    target.restore(targetSpecs)
 
     const mappingsStore = useMappings()
-    mappingsStore.restoreMappings(payload.fieldMappings, source.schema.value, target.schema.value)
+    // Couplings are made on the displayed fields, so that's what they resolve against.
+    mappingsStore.restoreMappings(
+      payload.fieldMappings,
+      source.displayedSchema.value,
+      target.displayedSchema.value,
+    )
 
     const aiStore = useAISuggestions()
     aiStore.restoreStatistics(payload.statistics.ai)

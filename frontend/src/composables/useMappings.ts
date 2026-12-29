@@ -129,6 +129,23 @@ export const useMappings = defineStore('mappings', () => {
     if (hoveredMappingId.value === id) hoveredMappingId.value = null
   }
 
+  function commitRemoval(next: FieldMapping[]): void {
+    commit(next)
+    const exists = (id: string | null) => mappings.value.some((m) => m.id === id)
+    if (selectedMappingId.value && !exists(selectedMappingId.value)) selectedMappingId.value = null
+    if (hoveredMappingId.value && !exists(hoveredMappingId.value)) hoveredMappingId.value = null
+  }
+
+  /** Remove every coupling to a field of the given target spec. */
+  function removeMappingsOfSpec(specId: string): void {
+    commitRemoval(ops.removeMappingsOfSpec(mappings.value, specId))
+  }
+
+  /** Remove every coupling with a source field, for when the source spec is removed. */
+  function removeMappingsOfSource(): void {
+    commitRemoval(ops.removeMappingsOfSource(mappings.value))
+  }
+
   function addTransformationRule(mappingId: string, rule: Omit<TransformationRule, 'id'>): void {
     commit(ops.addRule(mappings.value, mappingId, rule))
   }
@@ -193,6 +210,8 @@ export const useMappings = defineStore('mappings', () => {
     createAlternativeStorageCoupling,
     setAlternativeStorage,
     removeMapping,
+    removeMappingsOfSpec,
+    removeMappingsOfSource,
     selectMapping,
     hoverMapping,
     hoverField,

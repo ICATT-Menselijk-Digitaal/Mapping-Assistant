@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue'
 import type { Schema } from '@/domain/schema'
 import type { MappingSide } from '@/domain/coupling'
 import type { SchemaField } from '@/types'
-import { sourceSchemaResource, targetSchemaResource } from '@/api/resources'
+import { mergeTargetSpecs } from '@/domain/targetSpecs'
+import { sourceSchemaResource, targetSpecsResource } from '@/api/resources'
 
 const STORAGE_KEYS: Record<MappingSide, string> = {
   source: 'ma_suggestion_scope_source_root_ids',
@@ -60,6 +61,8 @@ export const useSuggestionScope = defineStore('suggestionScope', () => {
     return side === 'source' ? selectedSourceRootIds : selectedTargetRootIds
   }
 
+  const targetSchema = computed(() => mergeTargetSpecs(targetSpecsResource.state.value))
+
   const hasSourceSelection = computed(() => selectedSourceRootIds.value.size > 0)
   const hasTargetSelection = computed(() => selectedTargetRootIds.value.size > 0)
 
@@ -98,17 +101,16 @@ export const useSuggestionScope = defineStore('suggestionScope', () => {
     (schema) => pruneAgainst('source', schema),
     { immediate: true, flush: 'sync' },
   )
-  watch(
-    () => targetSchemaResource.state.value.schema,
-    (schema) => pruneAgainst('target', schema),
-    { immediate: true, flush: 'sync' },
-  )
+  watch(targetSchema, (schema) => pruneAgainst('target', schema), {
+    immediate: true,
+    flush: 'sync',
+  })
 
   const scopedSourceLeaves = computed<SchemaField[]>(() =>
     leavesUnder(sourceSchemaResource.state.value.schema, selectedSourceRootIds.value),
   )
   const scopedTargetLeaves = computed<SchemaField[]>(() =>
-    leavesUnder(targetSchemaResource.state.value.schema, selectedTargetRootIds.value),
+    leavesUnder(targetSchema.value, selectedTargetRootIds.value),
   )
 
   return {

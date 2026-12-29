@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Schema } from '@/domain/schema'
+import type { TargetSpec } from '@/domain/targetSpecs'
 import { useExport } from '@/composables/useExport'
 import { downloadAsJson } from '@/utils/downloadHelper'
 import type { ExportMetadata } from '@/utils/exportSerializer'
@@ -9,8 +10,8 @@ import { parseAmsterdamTime } from '@/utils/amsterdamTime'
 const props = defineProps<{
   sourceSchema: Schema
   targetSchema: Schema
-  sourceUrl: string | null
-  targetUrl: string | null
+  sourceSpec: unknown | null
+  targetSpecs: readonly TargetSpec[]
 }>()
 
 const { exportMappingSet } = useExport()
@@ -53,8 +54,8 @@ onBeforeUnmount(() => {
 
 function handleExport() {
   const payload = exportMappingSet(
-    { schema: props.sourceSchema, sourceUrl: props.sourceUrl },
-    { schema: props.targetSchema, sourceUrl: props.targetUrl },
+    { schema: props.sourceSchema, rawSpec: props.sourceSpec },
+    { schema: props.targetSchema, specs: props.targetSpecs },
   )
   const date = new Date().toISOString().slice(0, 10)
   downloadAsJson(payload, `koppelingsset-${date}.json`)

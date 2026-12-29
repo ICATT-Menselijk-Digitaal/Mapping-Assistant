@@ -43,12 +43,17 @@ export interface LocalResource<TDomain> {
   isDirty: () => boolean
   /** Last persistence error, if any. */
   error: Ref<unknown>
+  /**
+   * Set when the stored value couldn't be read. While set, writes stay in
+   * memory only, so the stored data that couldn't be read isn't overwritten.
+   */
+  loadError: Ref<unknown>
   current: () => TDomain
   /** Optimistically replace the value and persist in the background. */
   write: (next: TDomain) => void
   /** Functional optimistic update; returns the new value synchronously. */
   update: (fn: (current: TDomain) => TDomain) => TDomain
-  /** Hydrate from IndexedDB. */
+  /** Hydrate from IndexedDB. Never rejects: a failure is reported via `loadError`. */
   load: () => Promise<TDomain>
 }
 
@@ -67,6 +72,7 @@ export function defineRemoteResource<TDomain, TStored = TDomain>(
 
   const state = shallowRef<TDomain>(queryClient.getQueryData<TDomain>(key) ?? initial())
   const error = shallowRef<unknown>(null)
+  const loadError = shallowRef<unknown>(null)
 
   let dirty = false
   let writeSeq = 0
@@ -80,6 +86,7 @@ export function defineRemoteResource<TDomain, TStored = TDomain>(
     state.value = initial()
     dirty = false
     error.value = null
+    loadError.value = null
   }
 
   const cache = queryClient.getQueryCache()
@@ -94,6 +101,7 @@ export function defineRemoteResource<TDomain, TStored = TDomain>(
   })
 
   function schedulePersist(next: TDomain): void {
+    if (loadError.value) return
     const seq = ++writeSeq
     void setVersioned<TStored>(storageKey, codec.encode(next))
       .then(() => {
@@ -118,8 +126,15 @@ export function defineRemoteResource<TDomain, TStored = TDomain>(
   }
 
   async function load(): Promise<TDomain> {
-    const env = await getVersioned<TStored>(storageKey)
-    const value = env.data == null ? initial() : codec.decode(env.data)
+    let value: TDomain
+    try {
+      const env = await getVersioned<TStored>(storageKey)
+      value = env.data == null ? initial() : codec.decode(env.data)
+    } catch (e) {
+      loadError.value = e
+      return current()
+    }
+    loadError.value = null
     queryClient.setQueryData(key, value)
     dirty = false
     return value
@@ -129,6 +144,7 @@ export function defineRemoteResource<TDomain, TStored = TDomain>(
     state,
     isDirty: () => dirty,
     error,
+    loadError,
     current,
     write,
     update,

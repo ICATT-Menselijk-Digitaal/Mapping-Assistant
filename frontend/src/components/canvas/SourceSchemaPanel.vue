@@ -2,12 +2,14 @@
 import { ref, computed, nextTick, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { SchemaField } from '@/types'
-import type { Schema } from '@/domain/schema'
+import type { Schema, SchemaSpec } from '@/domain/schema'
+import { qualifiedFieldId } from '@/domain/targetSpecs'
 import { useMappings } from '@/composables/useMappings'
 import { useSuggestionScope } from '@/composables/useSuggestionScope'
 import { useTargetScopeFlag } from '@/composables/useTargetScopeFlag'
 import { highlightHtml } from '@/utils/highlightSegments'
 import SchemaFieldRow from './SchemaFieldRow.vue'
+import SpecFilter from './SpecFilter.vue'
 
 const rootEl = ref<HTMLElement | null>(null)
 
@@ -20,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'field-click': [fieldId: string]
   'field-dblclick': [fieldId: string]
+  'remove-spec': [specId: string]
 }>()
 
 const mappingsStore = useMappings()
@@ -28,6 +31,10 @@ const scopeStore = useSuggestionScope()
 const { targetScopeEnabled } = useTargetScopeFlag()
 
 const scopeSide = computed<'source' | 'target'>(() => props.side ?? 'source')
+
+const removeLabel = computed(() =>
+  scopeSide.value === 'source' ? 'Verwijder bronschema' : 'Verwijder doelschema',
+)
 
 // Per Feature #89: the source side is always scope-selectable. The target
 // side is only scope-selectable behind the `?targetScope=1` test-mode flag
@@ -179,19 +186,40 @@ function hasMatchingChildren(fieldId: string): boolean {
 }
 
 interface GroupEntry {
+  // Unique across specs: two specs can both have a "Zaak" group.
+  key: string
   name: string
+  specId?: string
   fields: SchemaField[]
 }
 
+function groupNameOf(root: SchemaField): string {
+  const dot = root.path.indexOf('.')
+  return dot >= 0 ? root.path.slice(0, dot) : ''
+}
+
+function groupKeyOf(root: SchemaField): string {
+  const name = groupNameOf(root)
+  return root.specId === undefined ? name : qualifiedFieldId(root.specId, name)
+}
+
+// Source fields have no `specId`: that side has at most one spec.
+function specIdOf(root: SchemaField): string | undefined {
+  return root.specId ?? props.schema.specs[0]?.id
+}
+
 const groups = computed<GroupEntry[]>(() => {
-  const map = new Map<string, SchemaField[]>()
+  const map = new Map<string, GroupEntry>()
   for (const f of props.schema.roots) {
-    const dot = f.path.indexOf('.')
-    const group = dot >= 0 ? f.path.slice(0, dot) : ''
-    if (!map.has(group)) map.set(group, [])
-    map.get(group)!.push(f)
+    const key = groupKeyOf(f)
+    let group = map.get(key)
+    if (!group) {
+      group = { key, name: groupNameOf(f), specId: specIdOf(f), fields: [] }
+      map.set(key, group)
+    }
+    group.fields.push(f)
   }
-  return [...map.entries()].map(([name, fields]) => ({ name, fields }))
+  return [...map.values()]
 })
 
 const displayedGroups = computed<GroupEntry[]>(() => {
@@ -217,23 +245,83 @@ const displayedGroups = computed<GroupEntry[]>(() => {
     .filter((g) => g.fields.length > 0)
 })
 
-const hasNamedGroups = computed(() => groups.value.some((g) => g.name !== ''))
 const isFilterActive = computed(() => !!searchQuery.value || filterStatus.value !== 'all')
+
+// Specs selected in the filter; empty shows all of them. Ignores specs that
+// were removed while they were selected.
+const selectedSpecIds = ref<readonly string[]>([])
+const activeSpecIds = computed(() =>
+  selectedSpecIds.value.filter((id) => props.schema.specs.some((s) => s.id === id)),
+)
+
+interface SpecSection {
+  // null for a schema without specs: one section without a header.
+  spec: SchemaSpec | null
+  groups: GroupEntry[]
+  hasNamedGroups: boolean
+}
+
+function makeSection(spec: SchemaSpec | null, sectionGroups: GroupEntry[]): SpecSection {
+  return {
+    spec,
+    groups: sectionGroups,
+    hasNamedGroups: sectionGroups.some((g) => g.name !== ''),
+  }
+}
+
+const sections = computed<SpecSection[]>(() => {
+  const { specs } = props.schema
+  const all =
+    specs.length === 0
+      ? [makeSection(null, displayedGroups.value)]
+      : specs
+          .filter((s) => activeSpecIds.value.length === 0 || activeSpecIds.value.includes(s.id))
+          .map((spec) =>
+            makeSection(
+              spec,
+              displayedGroups.value.filter((g) => g.specId === spec.id),
+            ),
+          )
+  // A spec without any fields stays visible, so it can be explained and
+  // removed; one without matches for the current search does not.
+  return all.filter((s) => s.groups.length > 0 || (s.spec !== null && !isFilterActive.value))
+})
+
+const specCounters = computed(() => {
+  const counters = new Map<string, { mapped: number; total: number }>()
+  for (const { id } of props.schema.specs) counters.set(id, { mapped: 0, total: 0 })
+  for (const f of props.schema.all()) {
+    const counter = counters.get(specIdOf(f) ?? '')
+    if (!counter) continue
+    counter.total++
+    if (mappedFieldIds.value.has(f.id)) counter.mapped++
+  }
+  return counters
+})
+
+const specCollapsed = ref<Record<string, boolean>>({})
+
+function toggleSpec(id: string) {
+  specCollapsed.value = { ...specCollapsed.value, [id]: !specCollapsed.value[id] }
+  nextTick(() => window.dispatchEvent(new CustomEvent('schema-panel-toggle')))
+}
 
 watch(
   [searchQuery, filterStatus],
   () => {
     if (isFilterActive.value) {
       for (const g of displayedGroups.value) {
-        groupCollapsed.value = { ...groupCollapsed.value, [g.name]: false }
+        groupCollapsed.value = { ...groupCollapsed.value, [g.key]: false }
       }
+      // Matches in a collapsed spec would otherwise stay out of sight.
+      specCollapsed.value = {}
       for (const f of props.schema.roots) {
         if (props.schema.childrenOf(f.id).length > 0 && hasMatchingChildren(f.id)) {
           fieldCollapsed.value = { ...fieldCollapsed.value, [f.id]: false }
         }
       }
     } else {
-      groupCollapsed.value = Object.fromEntries(groups.value.map((g) => [g.name, true]))
+      groupCollapsed.value = Object.fromEntries(groups.value.map((g) => [g.key, true]))
       fieldCollapsed.value = Object.fromEntries(
         props.schema.roots
           .filter((f) => props.schema.childrenOf(f.id).length > 0)
@@ -249,13 +337,13 @@ watch(
   { flush: 'sync' },
 )
 
-watch([searchQuery, filterStatus], () => {
+watch([searchQuery, filterStatus, activeSpecIds], () => {
   nextTick(() => window.dispatchEvent(new CustomEvent('schema-panel-toggle')))
 })
 
 // all groups and fields with children start collapsed
 const groupCollapsed = ref<Record<string, boolean>>(
-  Object.fromEntries(groups.value.map((g) => [g.name, true])),
+  Object.fromEntries(groups.value.map((g) => [g.key, true])),
 )
 const fieldCollapsed = ref<Record<string, boolean>>(
   Object.fromEntries(
@@ -265,13 +353,15 @@ const fieldCollapsed = ref<Record<string, boolean>>(
   ),
 )
 
-function toggleGroup(name: string) {
-  groupCollapsed.value = { ...groupCollapsed.value, [name]: !groupCollapsed.value[name] }
+function toggleGroup(key: string) {
+  groupCollapsed.value = { ...groupCollapsed.value, [key]: isGroupExpanded(key) }
   nextTick(() => window.dispatchEvent(new CustomEvent('schema-panel-toggle')))
 }
 
-function isGroupExpanded(name: string) {
-  return !groupCollapsed.value[name]
+// Only an explicit `false` counts as expanded: groups of a spec that is added
+// later have no entry yet and start collapsed like the others.
+function isGroupExpanded(key: string) {
+  return groupCollapsed.value[key] === false
 }
 
 function toggleField(fieldId: string) {
@@ -337,9 +427,15 @@ async function scrollToField(fieldId: string): Promise<void> {
   const topLevel = path[0]
   if (!topLevel) return
 
-  const dot = topLevel.path.indexOf('.')
-  const groupName = dot >= 0 ? topLevel.path.slice(0, dot) : ''
-  groupCollapsed.value = { ...groupCollapsed.value, [groupName]: false }
+  const specId = specIdOf(topLevel)
+  if (specId !== undefined) {
+    // Bring the field's spec back if the filter hides it or it is collapsed.
+    if (activeSpecIds.value.length > 0 && !activeSpecIds.value.includes(specId)) {
+      selectedSpecIds.value = [...activeSpecIds.value, specId]
+    }
+    specCollapsed.value = { ...specCollapsed.value, [specId]: false }
+  }
+  groupCollapsed.value = { ...groupCollapsed.value, [groupKeyOf(topLevel)]: false }
 
   // Expand every ancestor along the full root→field chain, not just the
   // immediate parent — the tree renders arbitrarily deep (SchemaFieldRow),
@@ -351,6 +447,8 @@ async function scrollToField(fieldId: string): Promise<void> {
   }
 
   await nextTick()
+  // Opening rows moves the others, also when there is nothing to scroll.
+  window.dispatchEvent(new CustomEvent('schema-panel-toggle'))
   rootEl.value
     ?.querySelector<HTMLElement>(`[data-field-id="${fieldId}"]`)
     ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -360,10 +458,10 @@ defineExpose({ scrollToField })
 </script>
 
 <template>
-  <div ref="rootEl" class="flex flex-col h-full overflow-y-auto">
+  <div ref="rootEl" class="flex flex-col h-full min-h-0">
     <!-- Empty state -->
     <div
-      v-if="schema.roots.length === 0"
+      v-if="schema.roots.length === 0 && schema.specs.length === 0"
       data-testid="empty-state"
       class="flex-1 flex items-center justify-center p-6 text-sm text-slate-400 text-center"
     >
@@ -372,9 +470,7 @@ defineExpose({ scrollToField })
 
     <!-- Filter bar -->
     <template v-else>
-      <div
-        class="sticky top-0 z-10 bg-white px-3 py-2 border-b border-slate-100 flex flex-col gap-1.5"
-      >
+      <div class="shrink-0 bg-white px-3 py-2 border-b border-slate-100 flex flex-col gap-1.5">
         <div class="relative">
           <input
             v-model="searchQuery"
@@ -432,6 +528,12 @@ defineExpose({ scrollToField })
             Niet gekoppeld
           </button>
         </div>
+        <SpecFilter
+          v-if="schema.specs.length > 1"
+          :model-value="activeSpecIds"
+          :specs="schema.specs"
+          @update:model-value="selectedSpecIds = $event"
+        />
         <button
           v-if="scopeEnabled"
           :data-testid="`scope-select-all-${side}`"
@@ -444,7 +546,7 @@ defineExpose({ scrollToField })
 
       <!-- No-results state -->
       <div
-        v-if="displayedGroups.length === 0"
+        v-if="sections.length === 0"
         data-testid="no-results"
         class="flex-1 flex items-center justify-center p-6 text-sm text-slate-400 text-center"
       >
@@ -452,79 +554,150 @@ defineExpose({ scrollToField })
       </div>
     </template>
 
-    <!-- Schema groups -->
-    <template v-if="schema.roots.length > 0 && displayedGroups.length > 0">
-      <div
-        v-for="group in displayedGroups"
-        :key="group.name"
-        :data-testid="hasNamedGroups ? `schema-group-${group.name}` : undefined"
+    <!-- Fields per spec. Only this part scrolls: the filters
+         stay in place and the current spec's header sticks to the top. -->
+    <div
+      v-if="sections.length > 0 && (schema.roots.length > 0 || schema.specs.length > 0)"
+      class="flex-1 min-h-0 overflow-y-auto"
+      data-scroll-container
+    >
+      <section
+        v-for="section in sections"
+        :key="section.spec?.id ?? ''"
+        :data-spec-section="section.spec ? `${side}:${section.spec.id}` : undefined"
+        :data-testid="section.spec ? `spec-section-${section.spec.id}` : undefined"
+        :class="section.spec ? 'border-l-4' : ''"
+        :style="section.spec ? { borderLeftColor: section.spec.color } : undefined"
       >
-        <!-- Group header (only when named groups) -->
         <div
-          v-if="hasNamedGroups"
-          class="w-full flex items-center bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+          v-if="section.spec"
+          class="sticky top-0 z-10 flex items-center bg-white border-b border-slate-200 shadow-xs"
         >
           <button
-            :data-testid="`schema-group-toggle-${group.name}`"
-            :data-anchor-group="`${side}:${group.name}`"
-            class="flex-1 flex items-center gap-2 px-3 py-1.5 text-left"
-            @click="toggleGroup(group.name)"
+            type="button"
+            class="flex-1 min-w-0 flex items-center gap-2 px-3 py-2 text-left"
+            :aria-expanded="!specCollapsed[section.spec.id]"
+            :data-anchor-spec="`${side}:${section.spec.id}`"
+            :data-testid="`spec-toggle-${section.spec.id}`"
+            @click="toggleSpec(section.spec.id)"
           >
-            <span class="text-slate-400">{{ isGroupExpanded(group.name) ? '▾' : '▸' }}</span>
+            <span class="shrink-0 text-slate-400 text-xs">{{
+              specCollapsed[section.spec.id] ? '▸' : '▾'
+            }}</span>
             <span
-              v-html="
-                highlightHtml(
-                  group.name,
-                  searchQuery,
-                  'bg-yellow-200 text-inherit rounded font-semibold',
-                )
-              "
-            />
+              class="truncate text-sm font-bold"
+              :style="{ color: section.spec.color }"
+              :title="section.spec.name"
+              >{{ section.spec.name }}</span
+            >
+            <span
+              class="ml-auto shrink-0 text-[11px] text-slate-400"
+              :title="`${specCounters.get(section.spec.id)?.mapped} van ${specCounters.get(section.spec.id)?.total} ${side === 'source' ? 'bronvelden' : 'doelvelden'} gekoppeld`"
+              :data-testid="`spec-counter-${section.spec.id}`"
+              >{{ specCounters.get(section.spec.id)?.mapped }} /
+              {{ specCounters.get(section.spec.id)?.total }}</span
+            >
           </button>
-          <label
-            v-if="scopeEnabled"
-            class="shrink-0 pr-3 pl-2 flex items-center cursor-pointer"
-            :title="`Bereik: ${group.name}`"
-            @click.stop
+          <button
+            type="button"
+            class="shrink-0 px-2.5 py-2 font-bold leading-none text-slate-300 hover:text-red-500 transition-colors"
+            :aria-label="`${removeLabel} ${section.spec.name}`"
+            :title="removeLabel"
+            :data-testid="`spec-remove-${section.spec.id}`"
+            @click="emit('remove-spec', section.spec.id)"
           >
-            <input
-              type="checkbox"
-              :data-testid="`scope-checkbox-${side}-${group.name}`"
-              :checked="isGroupSelected(group.fields.map((f) => f.id))"
-              @change="toggleGroupScope(group.fields.map((f) => f.id))"
-            />
-          </label>
+            ×
+          </button>
         </div>
 
-        <!-- Group fields -->
-        <div
-          v-show="!hasNamedGroups || isGroupExpanded(group.name)"
-          :data-testid="hasNamedGroups ? `schema-group-fields-${group.name}` : undefined"
-        >
-          <SchemaFieldRow
-            v-for="field in group.fields"
-            :key="field.id"
-            :field="field"
-            :schema="schema"
-            :side="scopeSide"
-            :group-name="group.name"
-            :search-query="searchQuery"
-            :displayed-children-of="displayedChildrenOf"
-            :is-field-expanded="isFieldExpanded"
-            :toggle-field="toggleField"
-            :is-field-highlighted="isFieldHighlighted"
-            :is-field-selected="isFieldSelected"
-            :field-row-class="fieldRowClass"
-            :has-description="hasDescription"
-            :is-description-open="isDescriptionOpen"
-            :toggle-description="toggleDescription"
-            :on-field-click="onFieldClick"
-            :on-field-double-click="onFieldDoubleClick"
-            :on-hover-enter="onHoverEnter"
-            :on-hover-leave="onHoverLeave"
-          />
+        <div v-show="!section.spec || !specCollapsed[section.spec.id]">
+          <p
+            v-if="section.groups.length === 0"
+            class="p-4 text-sm text-slate-400 text-center"
+            :data-testid="`spec-empty-${section.spec?.id}`"
+          >
+            <template v-if="side === 'source'">
+              Geen bronvelden gevonden voor leesoperaties (GET). Controleer of de specificatie
+              GET-operaties bevat.
+            </template>
+            <template v-else>
+              Geen doelvelden gevonden voor schrijfoperaties (POST). Controleer of de specificatie
+              POST-operaties bevat.
+            </template>
+          </p>
+          <div
+            v-for="group in section.groups"
+            :key="group.key"
+            :data-testid="section.hasNamedGroups ? `schema-group-${group.key}` : undefined"
+          >
+            <!-- Group header (only when named groups) -->
+            <div
+              v-if="section.hasNamedGroups"
+              class="w-full flex items-center bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+            >
+              <button
+                :data-testid="`schema-group-toggle-${group.key}`"
+                :data-anchor-group="`${side}:${group.key}`"
+                class="flex-1 flex items-center gap-2 px-3 py-1.5 text-left"
+                @click="toggleGroup(group.key)"
+              >
+                <span class="text-slate-400">{{ isGroupExpanded(group.key) ? '▾' : '▸' }}</span>
+                <span
+                  v-html="
+                    highlightHtml(
+                      group.name,
+                      searchQuery,
+                      'bg-yellow-200 text-inherit rounded font-semibold',
+                    )
+                  "
+                />
+              </button>
+              <label
+                v-if="scopeEnabled"
+                class="shrink-0 pr-3 pl-2 flex items-center cursor-pointer"
+                :title="`Bereik: ${group.name}`"
+                @click.stop
+              >
+                <input
+                  type="checkbox"
+                  :data-testid="`scope-checkbox-${side}-${group.key}`"
+                  :checked="isGroupSelected(group.fields.map((f) => f.id))"
+                  @change="toggleGroupScope(group.fields.map((f) => f.id))"
+                />
+              </label>
+            </div>
+
+            <!-- Group fields -->
+            <div
+              v-show="!section.hasNamedGroups || isGroupExpanded(group.key)"
+              :data-testid="section.hasNamedGroups ? `schema-group-fields-${group.key}` : undefined"
+            >
+              <SchemaFieldRow
+                v-for="field in group.fields"
+                :key="field.id"
+                :field="field"
+                :schema="schema"
+                :side="scopeSide"
+                :group-name="group.key"
+                :search-query="searchQuery"
+                :displayed-children-of="displayedChildrenOf"
+                :is-field-expanded="isFieldExpanded"
+                :toggle-field="toggleField"
+                :is-field-highlighted="isFieldHighlighted"
+                :is-field-selected="isFieldSelected"
+                :field-row-class="fieldRowClass"
+                :has-description="hasDescription"
+                :is-description-open="isDescriptionOpen"
+                :toggle-description="toggleDescription"
+                :on-field-click="onFieldClick"
+                :on-field-double-click="onFieldDoubleClick"
+                :on-hover-enter="onHoverEnter"
+                :on-hover-leave="onHoverLeave"
+              />
+            </div>
+          </div>
         </div>
-      </div>
-    </template>
+      </section>
+    </div>
   </div>
 </template>

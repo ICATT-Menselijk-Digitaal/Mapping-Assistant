@@ -13,6 +13,7 @@
  */
 import type { FieldMapping, MismatchType, TransformationRule } from '@/types/mapping'
 import type { Schema } from '@/domain/schema'
+import { qualifiedFieldId, splitFieldId } from '@/domain/targetSpecs'
 import type { ExportedFieldMapping } from '@/utils/exportSerializer'
 import { formatAmsterdamTime } from '@/utils/amsterdamTime'
 import { buildSolutionLabel } from '@/utils/mismatchExpressions'
@@ -238,6 +239,23 @@ export function removeMapping(list: readonly FieldMapping[], id: string): FieldM
   return list.filter((m) => m.id !== id)
 }
 
+/** Remove every coupling to a field of the given target spec. */
+export function removeMappingsOfSpec(
+  list: readonly FieldMapping[],
+  specId: string,
+): FieldMapping[] {
+  const kept = list.filter(
+    (m) => m.targetFieldId === null || splitFieldId(m.targetFieldId).specId !== specId,
+  )
+  return kept.length === list.length ? (list as FieldMapping[]) : kept
+}
+
+/** Remove every coupling with a source field; default-value couplings have none and stay. */
+export function removeMappingsOfSource(list: readonly FieldMapping[]): FieldMapping[] {
+  const kept = list.filter((m) => m.sourceFieldId === null)
+  return kept.length === list.length ? (list as FieldMapping[]) : kept
+}
+
 export function addRule(
   list: readonly FieldMapping[],
   mappingId: string,
@@ -339,6 +357,10 @@ export function restoreMappings(
   targetSchema: Schema,
 ): FieldMapping[] {
   return exported.map((m) => {
+    const targetFieldId =
+      m.targetField !== null && m.targetSchemaId !== undefined
+        ? qualifiedFieldId(m.targetSchemaId, m.targetField)
+        : m.targetField
     // A source-less coupling (m.sourceField === null) is never orphaned on
     // its source side, nor a target-less one on its target side — there was
     // never a field to lose. Neither side at all can only come from a
@@ -346,7 +368,7 @@ export function restoreMappings(
     const orphaned =
       (m.sourceField === null && m.targetField === null) ||
       (m.sourceField !== null && !sourceSchema.has(m.sourceField)) ||
-      (m.targetField !== null && !targetSchema.has(m.targetField))
+      (targetFieldId !== null && !targetSchema.has(targetFieldId))
     const transformations = m.transformations.map((t) => ({ ...t, id: crypto.randomUUID() }))
     // The alternative storage name travels as its own export field, not as a
     // rule — rebuild the rule here (Feature #194).
@@ -359,7 +381,7 @@ export function restoreMappings(
     const mapping: FieldMapping = {
       id: crypto.randomUUID(),
       sourceFieldId: m.sourceField,
-      targetFieldId: m.targetField,
+      targetFieldId,
       transformations,
       status: 'confirmed',
     }

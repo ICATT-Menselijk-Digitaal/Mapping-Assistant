@@ -13,6 +13,9 @@ export interface SchemaField {
   // base scalar (e.g. 'string') so sorting/display logic doesn't need a new
   // branch.
   enumValues?: string[]
+  // The loaded API spec this field belongs to. Only set on target fields, where
+  // several specs are merged into one schema (see domain/targetSpecs.ts).
+  specId?: string
 }
 
 export interface SourceSystem {

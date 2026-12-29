@@ -11,8 +11,9 @@ import { useMappings } from '@/composables/useMappings'
 import { useApiKey, resetApiKeyState, syncEnvKey } from '@/composables/useApiKey'
 import { useSuggestionScope } from '@/composables/useSuggestionScope'
 import type { AiSuggestion } from '@/types'
-import { buildSchema, type SchemaFieldNode } from '@/domain/schema'
-import { sourceSchemaResource, targetSchemaResource } from '@/api/resources'
+import { buildSchema, type Schema, type SchemaFieldNode } from '@/domain/schema'
+import { createTargetSpec, mergeTargetSpecs } from '@/domain/targetSpecs'
+import { sourceSchemaResource, targetSpecsResource } from '@/api/resources'
 
 const sourceNodes: SchemaFieldNode[] = [
   {
@@ -135,11 +136,17 @@ const targetNodesWithMultipleContainers: SchemaFieldNode[] = [
 ]
 const targetSchemaWithMultipleContainers = buildSchema('', targetNodesWithMultipleContainers)
 
-function mountPanel(props = { sourceSchema, targetSchema }) {
+// The spec gets the id "doelschema", as these schemas have no name.
+const targetSpecOf = (schema: Schema) => createTargetSpec([], { schema, rawSpec: null })
+
+function mountPanel(
+  props = { sourceSchema, targetSchema },
+  targetSpecs = [targetSpecOf(props.targetSchema)],
+) {
   // The scope store derives leaves from the schema resources, not from props,
   // so tests must seed the resources with the same schemas the panel renders.
-  sourceSchemaResource.write({ schema: props.sourceSchema, sourceUrl: null, rawSpec: null })
-  targetSchemaResource.write({ schema: props.targetSchema, sourceUrl: null, rawSpec: null })
+  sourceSchemaResource.write({ schema: props.sourceSchema, rawSpec: null })
+  targetSpecsResource.write(targetSpecs)
   return mount(AISuggestionPanel, {
     global: { plugins: [createPinia()], stubs: { Teleport: true } },
     props,
@@ -995,23 +1002,27 @@ describe('AISuggestionPanel', () => {
   // Feature #159 / Task #174: target-side scoping only applies under the
   // `?targetScope=1` test-mode flag.
   describe('target scope test mode', () => {
+    const multiRootSpecs = [targetSpecOf(targetSchemaWithMultipleContainers)]
     const multiRootProps = {
       sourceSchema: sourceSchemaWithContainers,
-      targetSchema: targetSchemaWithMultipleContainers,
+      targetSchema: mergeTargetSpecs(multiRootSpecs),
     }
 
     // Scenario: Target scope test mode is inactive
     it('sends every unmapped target field when the flag is absent, ignoring any target selection', async () => {
-      const wrapper = mountPanel(multiRootProps)
+      const wrapper = mountPanel(multiRootProps, multiRootSpecs)
       const scopeStore = useSuggestionScope()
       scopeStore.toggle('source', 'src-container')
-      scopeStore.toggle('target', 'tgt-zaak')
+      scopeStore.toggle('target', 'doelschema#/tgt-zaak')
       await wrapper.vm.$nextTick()
       const aiStore = useAISuggestions()
       const spy = vi.spyOn(aiStore, 'generateSuggestions').mockResolvedValue([])
       await wrapper.find('[data-testid="generate-button"]').trigger('click')
       const [, targetArgs] = spy.mock.calls[0]!
-      expect(targetArgs.map((f) => f.id).sort()).toEqual(['tgt-status-1', 'tgt-zaak-1'])
+      expect(targetArgs.map((f) => f.id).sort()).toEqual([
+        'doelschema#/tgt-status-1',
+        'doelschema#/tgt-zaak-1',
+      ])
     })
 
     describe('with the flag active', () => {
@@ -1025,21 +1036,21 @@ describe('AISuggestionPanel', () => {
 
       // Scenario: Suggestion run is restricted to the selected target scope
       it('only sends leaves under the selected target root', async () => {
-        const wrapper = mountPanel(multiRootProps)
+        const wrapper = mountPanel(multiRootProps, multiRootSpecs)
         const scopeStore = useSuggestionScope()
         scopeStore.toggle('source', 'src-container')
-        scopeStore.toggle('target', 'tgt-zaak')
+        scopeStore.toggle('target', 'doelschema#/tgt-zaak')
         await wrapper.vm.$nextTick()
         const aiStore = useAISuggestions()
         const spy = vi.spyOn(aiStore, 'generateSuggestions').mockResolvedValue([])
         await wrapper.find('[data-testid="generate-button"]').trigger('click')
         const [, targetArgs] = spy.mock.calls[0]!
-        expect(targetArgs.map((f) => f.id)).toEqual(['tgt-zaak-1'])
+        expect(targetArgs.map((f) => f.id)).toEqual(['doelschema#/tgt-zaak-1'])
       })
 
       // Scenario: Generate suggestions stays disabled until both sides have a selection
       it('keeps generate disabled with only a source selection, and shows a target hint', async () => {
-        const wrapper = mountPanel(multiRootProps)
+        const wrapper = mountPanel(multiRootProps, multiRootSpecs)
         const scopeStore = useSuggestionScope()
         await wrapper.vm.$nextTick()
         expect(wrapper.find('[data-testid="generate-button"]').attributes('disabled')).toBeDefined()
@@ -1049,7 +1060,7 @@ describe('AISuggestionPanel', () => {
         expect(wrapper.find('[data-testid="generate-button"]').attributes('disabled')).toBeDefined()
         expect(wrapper.find('[data-testid="scope-required-hint"]').text()).toContain('doelschema')
 
-        scopeStore.toggle('target', 'tgt-zaak')
+        scopeStore.toggle('target', 'doelschema#/tgt-zaak')
         await wrapper.vm.$nextTick()
         expect(
           wrapper.find('[data-testid="generate-button"]').attributes('disabled'),
@@ -1063,37 +1074,37 @@ describe('AISuggestionPanel', () => {
           {
             id: 'm1',
             sourceFieldId: 'src-1',
-            targetFieldId: 'tgt-zaak-1',
+            targetFieldId: 'doelschema#/tgt-zaak-1',
             transformations: [],
             status: 'confirmed',
           },
         ]
-        const wrapper = mountPanel(multiRootProps)
+        const wrapper = mountPanel(multiRootProps, multiRootSpecs)
         const scopeStore = useSuggestionScope()
         scopeStore.toggle('source', 'src-container')
-        scopeStore.toggle('target', 'tgt-zaak')
+        scopeStore.toggle('target', 'doelschema#/tgt-zaak')
         await wrapper.vm.$nextTick()
         expect(wrapper.find('[data-testid="empty-state"]').exists()).toBe(true)
       })
 
       // Scenario: Changing the target scope invalidates existing suggestions
       it('clears existing suggestions when the target scope selection changes', async () => {
-        const wrapper = mountPanel(multiRootProps)
+        const wrapper = mountPanel(multiRootProps, multiRootSpecs)
         const aiStore = useAISuggestions()
         const scopeStore = useSuggestionScope()
-        scopeStore.toggle('target', 'tgt-zaak')
+        scopeStore.toggle('target', 'doelschema#/tgt-zaak')
         await wrapper.vm.$nextTick()
         aiStore.suggestions = [
           {
             id: '1',
             sourceFieldId: 'src-1',
-            targetFieldId: 'tgt-zaak-1',
+            targetFieldId: 'doelschema#/tgt-zaak-1',
             confidenceScore: 0.97,
             status: 'pending',
           },
         ] as AiSuggestion[]
 
-        scopeStore.toggle('target', 'tgt-status')
+        scopeStore.toggle('target', 'doelschema#/tgt-status')
         await wrapper.vm.$nextTick()
 
         expect(aiStore.suggestions).toHaveLength(0)

@@ -1,23 +1,21 @@
 import { ref } from 'vue'
 import { exportMetaResource } from '@/api/resources'
-import type { Schema } from '@/domain/schema'
 import type { MappingSetExported } from '@/domain/events/MappingSetExported'
-import type { MappingSetExport } from '@/utils/exportSerializer'
+import type {
+  MappingSetExport,
+  SerializeSchemaInput,
+  SerializeTargetInput,
+} from '@/utils/exportSerializer'
 import { serializeMappingSet } from '@/utils/exportSerializer'
 import { useMappings } from './useMappings'
 import { useAISuggestions } from './useAISuggestions'
-
-export interface ExportSchemaInput {
-  schema: Schema
-  sourceUrl: string | null
-}
 
 export function useExport() {
   const lastEvent = ref<MappingSetExported | null>(null)
 
   function exportMappingSet(
-    source: ExportSchemaInput,
-    target: ExportSchemaInput,
+    source: SerializeSchemaInput,
+    target: SerializeTargetInput,
   ): MappingSetExport {
     const mappingsStore = useMappings()
     const aiStore = useAISuggestions()

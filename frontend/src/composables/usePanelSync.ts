@@ -3,7 +3,7 @@ import { watch, nextTick, toRaw } from 'vue'
 import { useMappings } from './useMappings'
 import { usePanelDetach, type KoppelingenTab } from './usePanelDetach'
 import { useAISuggestions } from './useAISuggestions'
-import { sourceSchemaResource, targetSchemaResource } from '@/api/resources'
+import { sourceSchemaResource, targetSpecsResource } from '@/api/resources'
 import type { AiSuggestion } from '@/types'
 
 export type PanelSyncMessage =
@@ -98,7 +98,7 @@ export const usePanelSync = defineStore('panelSync', () => {
       } else if (msg.type === 'SourceSchemaUpdated') {
         await sourceSchemaResource.load()
       } else if (msg.type === 'TargetSchemaUpdated') {
-        await targetSchemaResource.load()
+        await targetSpecsResource.load()
       } else if (msg.type === 'SelectionChanged') {
         mappingsStore.selectMapping(msg.mappingId)
       } else if (msg.type === 'KoppelingenPanelOpened' && role === 'main') {
@@ -176,7 +176,7 @@ export const usePanelSync = defineStore('panelSync', () => {
         if (suppressBroadcast) return
         broadcast({ type: 'SourceSchemaUpdated' })
       }),
-      watch(targetSchemaResource.state, () => {
+      watch(targetSpecsResource.state, () => {
         if (suppressBroadcast) return
         broadcast({ type: 'TargetSchemaUpdated' })
       }),

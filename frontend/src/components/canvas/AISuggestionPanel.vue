@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import type { AiSuggestion } from '@/types'
 import type { Schema } from '@/domain/schema'
+import { specOfField, targetPathOf } from '@/domain/targetSpecs'
 import { useAISuggestions, AIKeyRejectedError } from '@/composables/useAISuggestions'
 import { useMappings } from '@/composables/useMappings'
 import { useApiKey } from '@/composables/useApiKey'
@@ -90,28 +92,26 @@ watch(
   },
 )
 
-const resolvedSuggestions = computed(() =>
-  aiStore.suggestions.map((s) => ({
+function toCard(s: AiSuggestion) {
+  return {
     id: s.id,
     sourceName: props.sourceSchema.byId(s.sourceFieldId)?.path ?? s.sourceFieldId,
-    targetName: props.targetSchema.byId(s.targetFieldId)?.path ?? s.targetFieldId,
+    targetName: targetPathOf(props.targetSchema, s.targetFieldId),
+    targetSpec:
+      props.targetSchema.specs.length > 1
+        ? specOfField(props.targetSchema, s.targetFieldId)
+        : undefined,
     confidenceScore: s.confidenceScore,
     reasoning: s.reasoning,
-  })),
-)
+  }
+}
+
+const resolvedSuggestions = computed(() => aiStore.suggestions.map(toCard))
 
 const showStatsDialog = ref(false)
 const showLowConfidence = ref(false)
 
-const resolvedLowConfidence = computed(() =>
-  aiStore.lowConfidenceSuggestions.map((s) => ({
-    id: s.id,
-    sourceName: props.sourceSchema.byId(s.sourceFieldId)?.path ?? s.sourceFieldId,
-    targetName: props.targetSchema.byId(s.targetFieldId)?.path ?? s.targetFieldId,
-    confidenceScore: s.confidenceScore,
-    reasoning: s.reasoning,
-  })),
-)
+const resolvedLowConfidence = computed(() => aiStore.lowConfidenceSuggestions.map(toCard))
 
 // The suggestion run always sends every scoped/unmapped field on both sides.
 // A "testrun" cap that capped this to the first N fields was tried and
@@ -123,7 +123,11 @@ const resolvedLowConfidence = computed(() =>
 // scoped schema on both sides is neither slow nor expensive enough to
 // justify that confusion, so there's no cap to opt into anymore.
 async function generate() {
-  await aiStore.generateSuggestions(scopedSourceFields.value, scopedTargetFields.value)
+  await aiStore.generateSuggestions(
+    scopedSourceFields.value,
+    scopedTargetFields.value,
+    props.targetSchema.specs,
+  )
 }
 
 async function changeKey() {
@@ -277,6 +281,7 @@ async function changeKey() {
           :suggestion-id="s.id"
           :source-name="s.sourceName"
           :target-name="s.targetName"
+          :target-spec="s.targetSpec"
           :confidence-score="s.confidenceScore"
           :reasoning="s.reasoning"
           :traced="aiStore.tracedSuggestionId === s.id"
@@ -316,6 +321,7 @@ async function changeKey() {
               :suggestion-id="s.id"
               :source-name="s.sourceName"
               :target-name="s.targetName"
+              :target-spec="s.targetSpec"
               :confidence-score="s.confidenceScore"
               :reasoning="s.reasoning"
               :traced="aiStore.tracedSuggestionId === s.id"
