@@ -74,13 +74,18 @@ function accept({ expression, resolves }: { expression: string; resolves: Mismat
 <template>
   <div class="space-y-2">
     <label class="block text-xs text-slate-700">
-      Wat moet er met de waarde gebeuren?
-      <span v-if="sourceField" class="text-slate-500">(mag leeg blijven)</span>
+      {{
+        sourceField
+          ? 'Wat moet er met de waarde gebeuren?'
+          : 'Welke waarde moet het doelveld krijgen?'
+      }}
+      <span class="text-slate-500">{{ sourceField ? '(mag leeg blijven)' : '(verplicht)' }}</span>
       <textarea
         v-model="instruction"
         rows="3"
         :maxlength="MAX_INSTRUCTION_LENGTH"
         :placeholder="placeholder"
+        :required="!sourceField"
         class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         data-testid="ai-instruction"
       />

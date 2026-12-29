@@ -1265,6 +1265,13 @@ describe('CouplingDetailPanel — solving flow', () => {
     expect(types).toEqual(['missing-target', undefined])
   })
 
+  it('says that the instruction is required only without a source field', () => {
+    const without = mountDefaultValuePanel().wrapper.text()
+    expect(without).toContain('Welke waarde moet het doelveld krijgen? (verplicht)')
+    const withSource = mountPanel('src-compatible', 'tgt-compatible').wrapper.text()
+    expect(withSource).toContain('Wat moet er met de waarde gebeuren? (mag leeg blijven)')
+  })
+
   it('keeps a half-typed instruction when something else in the coupling changes', async () => {
     const { wrapper, store, mapping } = mountPanel()
     await wrapper.find('[data-testid="ai-instruction"]').setValue('half getypt')

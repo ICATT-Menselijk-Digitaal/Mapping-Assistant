@@ -85,7 +85,7 @@ Zie je geen knop **Oplossen**? Dan kan MAP het niet betrouwbaar zelf, bijvoorbee
 Heb je een [API-sleutel ingesteld](05-ai-suggesties.md#de-openrouter-api-sleutel-instellen), dan kan AI een regel voor je schrijven:
 
 1. Open **Laat AI een regel maken**.
-2. Vertel in gewone taal wat er moet gebeuren, bijvoorbeeld: *"Als de datum leeg is, vul dan de datum van vandaag in. Gebruik anders de datum zelf."* Je mag dit leeg laten; de AI kijkt dan alleen naar de velden en de gevonden problemen. Heeft de koppeling geen bronveld, dan is een instructie verplicht.
+2. Vertel in gewone taal wat er moet gebeuren, bijvoorbeeld: *"Als de datum leeg is, vul dan de datum van vandaag in. Gebruik anders de datum zelf."* Je mag dit leeg laten; de AI kijkt dan alleen naar de velden en de gevonden problemen. Heeft de koppeling geen bronveld, dan is een instructie verplicht: de AI weet anders niet welke waarde je wilt.
 3. Klik op **Maak regel met AI** en wacht enkele seconden.
 4. Lees het voorstel en de uitleg. Je kunt de expressie nog aanpassen, of je instructie wijzigen en op **Opnieuw maken** klikken.
 5. Onder **Welke problemen lost dit op?** staat alles aangevinkt. Haal een vinkje weg als het niet klopt.
