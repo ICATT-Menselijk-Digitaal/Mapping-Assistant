@@ -1,5 +1,7 @@
 # Changelog
 
+- The source and target URL fields are only prefilled when running locally with `npm run dev`; in production they are empty. The URLs come from `VITE_DEFAULT_SOURCE_URL` and `VITE_DEFAULT_TARGET_URL`
+- The Docker image is now built with Node 26 and runs on nginx 1.30 (stable). The unused `VITE_REMOTE_STORAGE_URL` build argument is gone
 - No pair of fields is ruled out anymore: the red cross is gone. When MAP can't convert the types itself, for example a list to a number, the coupling needs a transformation that you make with AI or your own expression
 - Exporting now warns when a target object is only partly coupled: it lists the required fields that still need a coupling, and you can go back or export anyway. Objects without any coupling are skipped, as are optional nested objects you don't use and fields the target system fills itself (`readOnly`)
 - AI prompts and responses are no longer written to the browser console, unless you open the app with `?debug=1`

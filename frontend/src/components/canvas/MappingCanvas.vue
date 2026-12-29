@@ -306,18 +306,21 @@ function onSourceFileChange(event: Event) {
   if (file) emit('SourceFileSelected', file)
 }
 
-// TODO(production): remove temporary default link
-const sourceUrlInput = ref(
-  'https://raw.githubusercontent.com/NL-AMS-LOCGOV/esuite-data-extractie/refs/heads/main/openapi-spec/OpenAPI.yaml',
-)
+// Prefilled URLs are for local development only (.env.development). The DEV
+// check keeps them out of production builds.
+const defaultSourceUrl: string = import.meta.env.DEV
+  ? (import.meta.env.VITE_DEFAULT_SOURCE_URL ?? '')
+  : ''
+const defaultTargetUrl: string = import.meta.env.DEV
+  ? (import.meta.env.VITE_DEFAULT_TARGET_URL ?? '')
+  : ''
+
+const sourceUrlInput = ref(defaultSourceUrl)
 
 function onSourceUrlSubmit() {
   const url = sourceUrlInput.value.trim()
   if (url) emit('SourceUrlEntered', url)
 }
-
-// TODO(production): remove temporary default link
-const DEFAULT_TARGET_URL = 'https://openzaak.dev.kiss-demo.nl/zaken/api/v1/openapi.json'
 
 // Several target specs can be loaded next to each other. The form to add one
 // closes once the spec is there; after a failed load it stays open.
@@ -481,7 +484,7 @@ function confirmRemoveSpec() {
         >
           <p class="text-sm text-slate-400">Laad een doelschema (OpenAPI YAML of JSON)</p>
           <TargetSpecLoader
-            :default-url="DEFAULT_TARGET_URL"
+            :default-url="defaultTargetUrl"
             @file="emit('TargetFileSelected', $event)"
             @url="emit('TargetUrlEntered', $event)"
           />

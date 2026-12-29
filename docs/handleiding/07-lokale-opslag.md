@@ -36,7 +36,7 @@ Alleen als je AI gebruikt of een schema via een webadres laadt, maakt MAP verbin
 | **Privévenster.** Na het sluiten is alles weg | Gebruik een gewoon venster |
 | **Computer kapot of kwijt.** Er is geen kopie op een server en ICATT kan niets terughalen | Bewaar exportbestanden niet alleen op je eigen computer |
 | **Gedeelde computer.** Wie hetzelfde account en browserprofiel gebruikt, kan je werk en je API-sleutel zien | Gebruik een eigen account. Verwijder na afloop je sleutel |
-| **MAP in twee tabbladen.** Beide tabbladen gebruiken dezelfde opslag, maar zien elkaars wijzigingen niet. Het ene tabblad kan het werk van het andere overschrijven | Werk in één tabblad. Wil je meer ruimte, gebruik dan [Loskoppelen](08-meerdere-vensters.md) |
+| **MAP in twee tabbladen.** Dit wordt niet ondersteund. Beide tabbladen gebruiken dezelfde opslag, maar zien elkaars wijzigingen niet. Het ene tabblad kan het werk van het andere overschrijven | Werk in één tabblad. Wil je meer ruimte, gebruik dan [Loskoppelen](08-meerdere-vensters.md) |
 | **Per ongeluk iets verwijderd.** Er is geen knop om iets ongedaan te maken | Importeer je laatste export |
 
 MAP vraagt de browser om de gegevens niet zomaar op te ruimen als de schijf vol raakt. De browser mag dat weigeren.

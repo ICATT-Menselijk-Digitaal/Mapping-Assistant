@@ -18,6 +18,7 @@ MAP is nog in ontwikkeling. Dit hoofdstuk beschrijft wat er nu wel en niet kan.
 - Er is geen knop om iets ongedaan te maken.
 - Je werkt aan één koppelingsset tegelijk. Voor een andere set exporteer je de huidige en importeer je de andere.
 - Tegelijk met meerdere mensen aan één set werken kan niet.
+- MAP in twee tabbladen tegelijk gebruiken wordt niet ondersteund: het ene tabblad kan het werk van het andere overschrijven. Wil je een tweede venster, gebruik dan [Loskoppelen](08-meerdere-vensters.md).
 
 **Schema's**
 

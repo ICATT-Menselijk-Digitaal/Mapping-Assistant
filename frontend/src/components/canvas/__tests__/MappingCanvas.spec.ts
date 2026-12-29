@@ -842,6 +842,34 @@ describe('Source schema upload UI', () => {
 })
 
 // Feature #153 — operation-type–filtered schema display
+describe('Prefilled schema URLs', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  function prefilledUrls(isDev: boolean) {
+    vi.stubEnv('DEV', isDev)
+    vi.stubEnv('VITE_DEFAULT_SOURCE_URL', 'https://example.com/source.json')
+    vi.stubEnv('VITE_DEFAULT_TARGET_URL', 'https://example.com/target.json')
+    const wrapper = mount(MappingCanvas, {
+      global: { plugins: [createPinia()] },
+      props: { sourceSchema: EMPTY_SCHEMA, targetSchema: EMPTY_SCHEMA },
+    })
+    return ['source-url-input', 'target-url-input'].map(
+      (id) => wrapper.find<HTMLInputElement>(`[data-testid="${id}"]`).element.value,
+    )
+  }
+
+  it('uses the env vars during local development', () => {
+    expect(prefilledUrls(true)).toEqual([
+      'https://example.com/source.json',
+      'https://example.com/target.json',
+    ])
+  })
+
+  it('leaves the fields empty in production, even when the env vars are set', () => {
+    expect(prefilledUrls(false)).toEqual(['', ''])
+  })
+})
+
 describe('Operation-type–filtered schema panels', () => {
   const zaakNodes: SchemaFieldNode[] = [
     {

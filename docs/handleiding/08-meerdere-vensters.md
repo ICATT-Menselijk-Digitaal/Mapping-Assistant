@@ -29,7 +29,7 @@ De knoppen om te importeren en exporteren blijven in het hoofdvenster. Je mag be
 - **Laat het hoofdvenster open.** Sluit je dat, dan zie je in het losse venster een melding. Sluit dan ook het losse venster en open MAP opnieuw. Je opgeslagen werk blijft bewaard.
 - **Maak AI-suggesties bij voorkeur in het hoofdvenster.** Verander je het bereik nadat je in het losse venster het tabblad **AI Suggesties** hebt geopend, dan neemt het losse venster die wijziging niet over. Het gebruikt dan nog je oude keuze. Herlaad het losse venster om de nieuwe keuze over te nemen.
 - **De [testmodus](05-ai-suggesties.md#testmodus-ook-het-doelbereik-kiezen) werkt niet in het losse venster.**
-- **Open MAP niet zelf in een tweede tabblad.** Alleen vensters die je met **Loskoppelen** opent, lopen gelijk. Zie [Risico's](07-lokale-opslag.md#risicos-en-wat-je-eraan-doet).
+- **Open MAP niet zelf in een tweede tabblad of venster.** Dit wordt niet ondersteund: het ene tabblad kan het werk van het andere overschrijven. Alleen vensters die je met **Loskoppelen** opent, lopen gelijk. Zie [Risico's](07-lokale-opslag.md#risicos-en-wat-je-eraan-doet).
 - Het werkt alleen op dezelfde computer en in dezelfde browser. Je kunt er dus niet mee samenwerken met een collega.
 
 ---
