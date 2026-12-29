@@ -1,5 +1,6 @@
 # Changelog
 
+- Fields that a schema gets through `allOf`, or that are described inline in an operation, are now included when you select their group for AI suggestions. Before, they were silently left out
 - Problems you marked as solved yourself ("Markeer als opgelost") are now part of the export (`manuallyResolved`) and still marked after an import. Older files still import
 - A coupling to an alternative storage no longer offers to write an expression: you only choose the storage
 - A target field that only accepts fixed values (`enum`) is now a detected problem when the source can hold anything else. It has no "Oplossen" button, because only the user knows which value means what: before, a yes/no field became the text `true` and counted as solved. The AI is told the allowed values, and the coupling detail screen shows them. Existing couplings to such fields can need action again

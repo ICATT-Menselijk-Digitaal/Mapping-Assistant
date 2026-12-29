@@ -43,7 +43,6 @@ MAP is nog in ontwikkeling. Dit hoofdstuk beschrijft wat er nu wel en niet kan.
 - Het AI-model staat vast en is niet te kiezen.
 - Maximaal twee voorstellen per bronveld per doelschema.
 - Bij een heel groot bereik kan het antwoord van de AI te lang worden. Je krijgt dan maar een deel van de voorstellen, zonder melding. Kies een kleiner bereik.
-- Staan er in een groep wel velden, maar blijft **Genereer suggesties** grijs als je alleen die groep kiest? Bij sommige samengestelde schema's, en bij groepen met de naam van een actie zoals `GET /zaken (200)`, herkent MAP de velden niet voor het bereik. Koppel die velden met de hand.
 
 **Opslag**
 

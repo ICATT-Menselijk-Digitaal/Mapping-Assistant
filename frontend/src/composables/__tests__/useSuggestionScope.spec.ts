@@ -3,7 +3,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { buildSchema, type SchemaFieldNode } from '@/domain/schema'
 import { createTargetSpec } from '@/domain/targetSpecs'
 import { useSuggestionScope, leavesUnder } from '@/composables/useSuggestionScope'
+import { useSourceSchema } from '@/composables/useSourceSchema'
+import { useTargetSpecs } from '@/composables/useTargetSpecs'
 import { sourceSchemaResource, targetSpecsResource } from '@/api/resources'
+import { parseSpecContent } from '@/utils/schemaSnapshot'
 
 const nodes: SchemaFieldNode[] = [
   {
@@ -174,5 +177,34 @@ describe('useSuggestionScope store', () => {
     store.toggle('target', 'test#/root')
     const ids = store.scopedTargetLeaves.map((f) => f.id).sort()
     expect(ids).toEqual(['test#/leaf-1', 'test#/leaf-2'])
+  })
+
+  // The full parse of a spec lacks these fields, the schema panels do show them.
+  describe.each([
+    ['only allOf', { $ref: '#/components/schemas/Zaak' }, 'nummer'],
+    ['inline fields', { type: 'object', properties: { naam: { type: 'string' } } }, 'naam'],
+  ])('a group with %s', (_, bodySchema, fieldName) => {
+    const body = { content: { 'application/json': { schema: bodySchema } } }
+    const spec = JSON.stringify({
+      openapi: '3.0.0',
+      info: { title: 'Test' },
+      paths: { '/zaken': { get: { responses: { 200: body } }, post: { requestBody: body } } },
+      components: {
+        schemas: {
+          Basis: { type: 'object', properties: { nummer: { type: 'string' } } },
+          Zaak: { allOf: [{ $ref: '#/components/schemas/Basis' }] },
+        },
+      },
+    })
+
+    it('has its fields in scope on both sides', () => {
+      sourceSchemaResource.write(parseSpecContent(spec, 'source'))
+      targetSpecsResource.write([createTargetSpec([], parseSpecContent(spec, 'target'))])
+      const store = useSuggestionScope()
+      store.toggle('source', useSourceSchema().displayedSchema.value.roots[0]!.id)
+      store.toggle('target', useTargetSpecs().displayedSchema.value.roots[0]!.id)
+      expect(store.scopedSourceLeaves.map((f) => f.name)).toEqual([fieldName])
+      expect(store.scopedTargetLeaves.map((f) => f.name)).toEqual([fieldName])
+    })
   })
 })
