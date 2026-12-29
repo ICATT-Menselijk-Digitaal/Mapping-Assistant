@@ -1,0 +1,13 @@
+# Lives in the repo root because that is the Docker build context.
+.git
+**/node_modules
+**/dist
+**/dist-ssr
+**/coverage
+**/test-results
+**/playwright-report
+**/.vscode
+**/.idea
+**/*.log
+**/.env*
+**/*.local

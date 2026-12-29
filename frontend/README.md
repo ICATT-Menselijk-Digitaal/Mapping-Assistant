@@ -37,6 +37,8 @@ AI-assisted mapping/transformation suggestions call OpenRouter directly from the
 VITE_OPENROUTER_API_KEY=your-openrouter-key-here
 ```
 
+This key is only used by `npm run dev`. Production builds ignore it, because anything in a Vite build ends up in public JavaScript; there, each user enters their own key in the app.
+
 Get a key from [openrouter.ai/keys](https://openrouter.ai/keys). Without this file, the rest of the app works, but AI suggestion features will fail. Vite only reads `.env.local` on startup, so restart `npm run dev` after creating or editing it.
 
 ### Compile and Hot-Reload for Development

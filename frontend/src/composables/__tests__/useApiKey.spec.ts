@@ -27,6 +27,17 @@ describe('useApiKey', () => {
     expect(isPromptVisible.value).toBe(false)
   })
 
+  it('ignores the env var key in a production build and asks the user instead', async () => {
+    vi.stubEnv('VITE_OPENROUTER_API_KEY', 'env-key-123')
+    vi.stubEnv('DEV', false)
+    const { getKey, provideKey, isPromptVisible } = useApiKey()
+
+    const pending = getKey()
+    expect(isPromptVisible.value).toBe(true)
+    provideKey('user-key')
+    expect(await pending).toBe('user-key')
+  })
+
   // Scenario: Trial Visitor triggers mapping/transformation suggestion without a key
   it('shows the prompt when no env var key is set', async () => {
     const { getKey, isPromptVisible, provideKey } = useApiKey()

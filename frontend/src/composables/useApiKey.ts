@@ -17,15 +17,21 @@ function readStoredKey(): string | null {
 }
 const storedKey = ref<string | null>(readStoredKey())
 
+// The env key is for local development only. Vite inlines env vars into the
+// public JavaScript, so a production build must never read it: the DEV check
+// makes the bundler drop the key from the bundle entirely.
+function readEnvKey(): string | undefined {
+  return import.meta.env.DEV
+    ? (import.meta.env.VITE_OPENROUTER_API_KEY as string | undefined)
+    : undefined
+}
+
 // Reactive mirror of the env var.
-// In production this never changes (env vars are baked at build time).
 // In tests, call syncEnvKey() after vi.stubEnv() so hasKey reacts to the stub.
-const envKeyRef = ref<string | undefined>(
-  import.meta.env.VITE_OPENROUTER_API_KEY as string | undefined,
-)
+const envKeyRef = ref<string | undefined>(readEnvKey())
 
 export function syncEnvKey(): void {
-  envKeyRef.value = import.meta.env.VITE_OPENROUTER_API_KEY as string | undefined
+  envKeyRef.value = readEnvKey()
 }
 
 const hasKey = computed(() => {
@@ -52,7 +58,7 @@ export async function validateKey(key: string): Promise<'valid' | 'invalid' | 'u
 
 export function useApiKey() {
   async function getKey(): Promise<string | null> {
-    const envKey = import.meta.env.VITE_OPENROUTER_API_KEY as string | undefined
+    const envKey = readEnvKey()
     if (envKey) return envKey
 
     try {
