@@ -62,6 +62,19 @@ Klik bij een probleem op **Oplossen**. MAP vraagt alleen wat nodig is en maakt d
 
 Heeft de koppeling al een regel, dan voegt MAP de oplossing daaraan toe. Heb je zo twee problemen opgelost, dan doet één regel beide.
 
+**Voorbeeld.** Het bronveld `Zaak.afdeling` is optioneel. Het doelveld is verplicht en mag maximaal 9 tekens hebben. Je klikt twee keer op **Oplossen**: eerst voor de lengte, daarna voor de standaardwaarde `Onbekend`. De ene regel die je overhoudt, doet dit:
+
+| Waarde in de bron | Resultaat |
+|---|---|
+| `Burgerzaken` | `Burger...` |
+| `ICT` | `ICT` |
+| Geen waarde | `Onbekend` |
+
+Let op deze twee punten:
+
+- **Een lege tekst (`""`) telt als een waarde.** De standaardwaarde wordt dan niet gebruikt. Kan je bron lege teksten bevatten, vraag de AI dan om die ook als leeg te behandelen.
+- **Bij datum en tijd naar datum blijft de datum staan zoals die geschreven is.** Staat de tijd in UTC, dan kan het in Nederland al de volgende dag zijn: `2026-12-29T23:30:00Z` wordt `2026-12-29`, terwijl het hier al 30 december is.
+
 Zie je geen knop **Oplossen**? Dan kan MAP het niet betrouwbaar zelf, bijvoorbeeld bij een getal naar een datum. Ga dan door met stap 2.
 
 ## Stap 2: oplossen met AI

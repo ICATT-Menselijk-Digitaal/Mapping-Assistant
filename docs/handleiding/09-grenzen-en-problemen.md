@@ -32,7 +32,9 @@ MAP is nog in ontwikkeling. Dit hoofdstuk beschrijft wat er nu wel en niet kan.
 
 - Een doelveld heeft maximaal één koppeling.
 - Een opmerking is maximaal 1000 tekens.
-- Automatisch omzetten kan alleen naar tekst. Voor andere omzettingen is een expressie nodig.
+- Elke koppeling heeft één transformatieregel.
+- MAP zet tekst, getallen, ja/nee en datums automatisch om, maar [niet elke combinatie](04-transformaties.md#stap-1-automatisch-oplossen). Een getal naar een datum kan bijvoorbeeld alleen met AI of een eigen expressie.
+- MAP laat het resultaat van een regel niet zien en controleert niet of de uitkomst klopt. Test dit met een proefmigratie.
 - MAP waarschuwt niet voor verplichte doelvelden die nog geen koppeling hebben.
 
 **AI**
@@ -59,6 +61,8 @@ MAP is nog in ontwikkeling. Dit hoofdstuk beschrijft wat er nu wel en niet kan.
 | **Knop Genereer suggesties is grijs** | Zet een vinkje bij minstens één groep in het bronpaneel. Zijn alle velden daarin al gekoppeld, kies dan een andere groep |
 | **Je API-sleutel is geweigerd** | Vul een nieuwe sleutel in. Controleer op openrouter.ai of de sleutel nog actief is |
 | **AI-service niet beschikbaar** | Controleer je internetverbinding en je tegoed bij OpenRouter. Probeer het daarna opnieuw |
+| **Er is geen knop Oplossen** | MAP kan dit probleem niet betrouwbaar zelf oplossen. Gebruik [AI](04-transformaties.md#stap-2-oplossen-met-ai) of [schrijf zelf een expressie](04-transformaties.md#stap-3-zelf-een-expressie-schrijven) |
+| **MAP vraagt welke regel je wilt houden** | De koppeling komt uit een oudere versie en heeft meerdere regels. [Kies er één](04-transformaties.md#de-regel-bekijken-bewerken-en-verwijderen) |
 | **AI maakt geen regel bij een koppeling** | Lees de melding onder de knop. Probeer het opnieuw, omschrijf je wens preciezer of controleer je sleutel |
 | **Opgeloste problemen staan na import weer open** | [Vinkjes gaan niet mee in de export](04-transformaties.md#een-probleem-zelf-afvinken). Vink ze opnieuw af |
 | **Exportknop is grijs** | Laad eerst een bronschema en een doelschema met velden |
