@@ -1086,9 +1086,22 @@ describe('CouplingDetailPanel — solving flow', () => {
     },
   )
 
+  it('shows the same tags as the schema panels, and the limits as text', () => {
+    const { wrapper } = mountPanel('src-str-long', 'tgt-enum')
+    const side = (name: string) => wrapper.find(`[data-testid="detail-${name}-field"]`)
+    const tags = (name: string) =>
+      side(name)
+        .findAll('[data-testid="field-badges"] > span')
+        .map((tag) => tag.text())
+    expect(tags('source')).toEqual(['str'])
+    expect(side('source').text()).toContain('max. 200 tekens')
+    expect(tags('target')).toEqual(['str', 'enum', 'REQ'])
+    expect(side('target').text()).toContain('vaste waarden: open, dicht')
+  })
+
   it('solves an optional date for a required date-time field with one rule', async () => {
     const { wrapper, store } = mountPanel('src-day', 'tgt-moment')
-    expect(wrapper.find('[data-testid="detail-target-field"]').text()).toContain('datum en tijd')
+    expect(wrapper.find('[data-testid="detail-target-field"]').text()).toContain('datetime')
 
     await click(wrapper, 'mismatch-solve-default')
     const input = wrapper.find('[data-testid="default-value-input"]')

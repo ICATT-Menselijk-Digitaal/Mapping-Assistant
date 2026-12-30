@@ -16,7 +16,6 @@ import {
   MISMATCH_LABELS,
   resolvedMismatches,
 } from '@/domain/coupling'
-import { dataTypeLabel } from '@/utils/fieldTypeBadge'
 import { formatRelativeTime } from '@/utils/formatRelativeTime'
 import { parseAmsterdamTime } from '@/utils/amsterdamTime'
 import { alternativeStorageName, MAX_COMMENT_LENGTH } from '@/domain/mappingOps'
@@ -32,6 +31,7 @@ import TruncationDialog from './TruncationDialog.vue'
 import DefaultValueDialog from './DefaultValueDialog.vue'
 import CastConfirmDialog from './CastConfirmDialog.vue'
 import AlternativeStorageDialog from './AlternativeStorageDialog.vue'
+import FieldBadges from './FieldBadges.vue'
 import FieldPath from './FieldPath.vue'
 import SpecBadge from './SpecBadge.vue'
 
@@ -142,10 +142,10 @@ const claimableMismatches = computed(() =>
   ),
 )
 
-function fieldSummary(field: SchemaField): string {
-  const parts = [dataTypeLabel(field.dataType, field.dateNotation)]
+// What the tags next to the field don't say.
+function fieldLimits(field: SchemaField): string {
+  const parts: string[] = []
   if (field.dataType === 'string' && field.maxLength) parts.push(`max. ${field.maxLength} tekens`)
-  parts.push(field.required ? 'verplicht' : 'optioneel')
   if (field.enumValues) parts.push(`vaste waarden: ${field.enumValues.join(', ')}`)
   return parts.join(', ')
 }
@@ -306,7 +306,12 @@ function cancelRemoveComment() {
             <span class="block font-mono text-sm text-slate-800 break-words hyphens-none">
               <FieldPath :path="sourceField.path" />
             </span>
-            <span class="text-xs text-slate-500">{{ fieldSummary(sourceField) }}</span>
+            <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <FieldBadges :field="sourceField" />
+              <span v-if="fieldLimits(sourceField)" class="text-xs text-slate-500">{{
+                fieldLimits(sourceField)
+              }}</span>
+            </span>
           </dd>
           <dd
             v-else-if="isDefaultValueCoupling"
@@ -332,7 +337,12 @@ function cancelRemoveComment() {
             <span class="block font-mono text-sm text-slate-800 break-words hyphens-none">
               <FieldPath :path="targetField.path" />
             </span>
-            <span class="text-xs text-slate-500">{{ fieldSummary(targetField) }}</span>
+            <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <FieldBadges :field="targetField" />
+              <span v-if="fieldLimits(targetField)" class="text-xs text-slate-500">{{
+                fieldLimits(targetField)
+              }}</span>
+            </span>
           </dd>
           <dd v-else-if="isAlternativeStorageCoupling && alternativeStorage">
             <span
