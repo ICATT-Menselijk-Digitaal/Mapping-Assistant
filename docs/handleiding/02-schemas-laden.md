@@ -78,9 +78,8 @@ In de adresvelden staat al een voorbeeldadres. Vervang dit door het adres van jo
 
 Laden via een webadres werkt alleen als dat adres openbaar is en de andere server dit toestaat. Lukt het niet? Download het bestand dan zelf en gebruik **Bestand kiezen**.
 
-MAP bewaart na het laden een volledige kopie in je browser. Het webadres wordt daarna niet meer gebruikt. Verandert de specificatie later bij de leverancier, dan merk je daar in MAP dus niets van totdat je zelf een nieuwe versie laadt.
+MAP bewaart na het laden een volledige kopie in je browser. Het webadres wordt daarna niet meer gebruikt. Verandert de specificatie later bij de leverancier, dan merk je daar in MAP dus niets van tenzij je oude schema verwijderd en het nieuwe schema inlaadt. Let op: je bent al je gemaakte mappings dan kwijt.
 
-Gaat het laden mis, dan blijft je huidige werk gewoon staan.
 
 ## Meerdere doelschema's
 
