@@ -14,7 +14,7 @@
 
 Een transformatie is een regel die een waarde aanpast, zodat die in het doelveld past. Je vindt ze door een koppeling te openen.
 
-> **Goed om te weten:** MAP legt de regels alleen vast. De migratietool voert ze later uit. Je ziet in MAP dus geen voorbeeld van het resultaat. Test belangrijke regels daarom altijd met een proefmigratie.
+> **Goed om te weten:** MAP legt de regels alleen vast. De migratietool voert ze later uit. Je ziet in MAP dus geen voorbeeld van het resultaat. De echte check vindt pas plaats tijdens een proefmigratie.
 
 ## Wanneer is een transformatie nodig?
 
