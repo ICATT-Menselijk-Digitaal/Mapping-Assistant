@@ -74,8 +74,6 @@ Zolang een kant leeg is, zie je daar twee mogelijkheden:
 - **Bestand kiezen**: kies een bestand op je computer.
 - **Een webadres invullen** en op **Laden** klikken.
 
-In de adresvelden staat al een voorbeeldadres. Vervang dit door het adres van jouw systeem.
-
 Laden via een webadres werkt alleen als dat adres openbaar is en de andere server dit toestaat. Lukt het niet? Download het bestand dan zelf en gebruik **Bestand kiezen**.
 
 MAP bewaart na het laden een volledige kopie in je browser. Het webadres wordt daarna niet meer gebruikt. Verandert de specificatie later bij de leverancier, dan merk je daar in MAP dus niets van tenzij je oude schema verwijderd en het nieuwe schema inlaadt. Let op: je bent al je gemaakte mappings dan kwijt.
