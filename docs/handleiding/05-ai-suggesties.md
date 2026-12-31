@@ -57,7 +57,7 @@ Je keuze kan bewaard blijven als je de pagina opnieuw opent. Controleer de vinkj
 ## Suggesties maken en beoordelen
 
 1. Kies het bereik in het bronpaneel.
-2. Open het tabblad **AI Suggesties** en klik op **Genereer suggesties**.
+2. Open het tabblad **AI Suggesties** en klik op **Genereer suggesties**. Let op: dit kan een paar minuten duren. Hoe groter het bereik, hoe langer het duurt.
 3. Klik op een voorstel om het als tijdelijke stippellijn tussen de velden te zien.
 4. Open **Toelichting** om te lezen waarom de AI dit voorstelt.
 5. Klik op **Accepteer** of **Afwijzen**.
@@ -122,7 +122,7 @@ Wil je precies zien wat er wordt verstuurd? Gebruik dan de [debugmodus](#meekijk
 
 Zijn de veldnamen of beschrijvingen van een systeem vertrouwelijk? Overleg dan eerst binnen je organisatie of je AI mag gebruiken.
 
-## Meekijken met de AI (debugmodus)
+## Meekijken met de AI (debugmodus, voor de technische lezers)
 
 Wil je zien wat MAP precies naar de AI stuurt en wat de AI antwoordt? Zet dan de debugmodus aan. Dat is handig als je een vreemd voorstel wilt begrijpen of een probleem wilt melden.
 

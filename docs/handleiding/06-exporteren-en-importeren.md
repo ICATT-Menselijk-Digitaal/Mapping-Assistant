@@ -37,8 +37,6 @@ MAP controleert het bestand voordat er iets verandert. Klopt het bestand niet, d
 
 **Verweesde koppelingen.** Verwijst een koppeling naar een veld dat niet in het schema staat, dan gooit MAP die koppeling niet weg. Je ziet een oranje ⚠ in het overzicht en beslist zelf wat je ermee doet.
 
-**Oudere bestanden.** Exportbestanden van eerdere versies van MAP kun je meestal gewoon importeren. Alleen bij bestanden waarin nog een webadres staat in plaats van het schema, vraagt MAP je om eerst zelf het juiste schema te laden.
-
 ## Delen met collega's
 
 MAP heeft geen gedeelde werkruimte. Samenwerken doe je door het exportbestand door te geven:

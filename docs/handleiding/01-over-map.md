@@ -12,19 +12,19 @@
 
 ## Wat doet MAP?
 
-Als een gemeente overstapt op een ander systeem, moeten gegevens mee. De velden in het oude systeem heten vaak anders dan in het nieuwe systeem, of hebben een andere vorm. Met Mapping Assistant (MAP) leg je per veld vast waar de gegevens naartoe gaan en wat er onderweg aan moet veranderen.
+Als een gemeente overstapt op een ander systeem (bijvoorbeeld van een legacy systeem naar de [Common Ground registers](https://commonground.nl/)), moeten gegevens mee. De velden in het oude systeem heten vaak anders dan in het nieuwe systeem, of hebben een andere vorm. Met Mapping Assistant (MAP) leg je per veld vast waar de gegevens naartoe gaan en wat er onderweg aan moet veranderen.
 
-Een voorbeeld: het veld `omschrijving` in het oude systeem hoort bij `toelichting` in het nieuwe systeem, maar daar passen maar 80 tekens in. In MAP koppel je die twee velden en leg je vast dat langere teksten worden afgekapt.
+Een voorbeeld: het veld `omschrijving` in het oude systeem hoort bij `toelichting` in het nieuwe systeem, maar daar passen maar 80 tekens in. In MAP koppel kan je die twee velden koppelen en bijvoorbeeld vastleggen dat te lange omschrijvingen in het nieuwe systeem worden afgekapt. Dit afkappen noemen we een "transformatie". Er zijn allerlei verschillende transformaties mogelijk.
 
-Je kunt alles met de hand doen. Je kunt ook AI om voorstellen vragen, die jij daarna beoordeelt.
+Naast dat je alles met de hand kunt doen, kun je ook AI om voorstellen vragen, die jij daarna beoordeelt. Dit kan voor zowel de koppelingen (mappings) zelf, als voor de transformaties voor de koppelingen. 
 
-MAP wordt ontwikkeld door ICATT in opdracht van Dimpact.
+MAP wordt ontwikkeld door ICATT in opdracht van Dimpact als initiatief van het [Innovatiebudget Digitale Overheid](https://www.digitaleoverheid.nl/overzicht-van-alle-onderwerpen/innovatie/innovatiebudget/toekenning-innovatiebudget-2026/).
 
 ## Wat doet MAP niet?
 
-MAP verplaatst zelf geen gegevens. Het resultaat is een exportbestand met alle afspraken. Een ander programma, de migratietool (MIG), leest dat bestand en voert de overzetting uit.
+MAP verplaatst zelf geen gegevens. Het resultaat is een exportbestand met alle afspraken. Een andere applicatie, bijvoorbeeld de [DataMigratieTool (DMT)](https://github.com/ICATT-Menselijk-Digitaal/Datamigratie), zou het bestand moeten uitlezen en de migratie uit moeten voeren. 
 
-MAP kent dus alleen de namen en eigenschappen van velden, niet de inhoud. Je ziet in MAP geen echte zaken, personen of documenten.
+MAP kent dus alleen de namen en eigenschappen van velden, niet de inhoud. Je ziet in MAP geen data van echte zaken, personen of documenten, alleen de namen, beschrijvingen en andere metadata van de velden binnen het informatiemodel.
 
 ## Werken in zes stappen
 
@@ -61,7 +61,6 @@ Je kunt de rand tussen de schema's en het rechterpaneel verslepen om het paneel 
 | **Transformatie** | Een regel die een waarde aanpast, zodat die in het doelveld past |
 | **Koppelingsset** | Alles bij elkaar: de schema's, koppelingen en transformaties. Dit is wat je exporteert |
 | **Bereik** | De velden die je kiest om naar de AI te sturen |
-| **MIG** | De migratietool die het exportbestand gebruikt om gegevens over te zetten |
 
 ---
 
