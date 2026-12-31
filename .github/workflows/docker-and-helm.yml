@@ -86,9 +86,6 @@ jobs:
           push: ${{ fromJSON(env.SHOULD_PUSH) }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VITE_OPENROUTER_API_KEY=${{ secrets.VITE_OPENROUTER_API_KEY }}
-            VITE_REMOTE_STORAGE_URL=${{ vars.VITE_REMOTE_STORAGE_URL }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

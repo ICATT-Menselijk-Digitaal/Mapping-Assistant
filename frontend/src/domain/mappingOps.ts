@@ -11,11 +11,31 @@
  * SAME input reference on a no-op (e.g. an unknown id) so callers can skip the
  * write — avoiding a spurious dirty flag, persist, and dirty-gated sync conflict.
  */
-import type { FieldMapping, MismatchType, TransformationRule } from '@/types/mapping'
+import type {
+  ExpressionSolution,
+  FieldMapping,
+  MismatchType,
+  TransformationRule,
+} from '@/types/mapping'
 import type { Schema } from '@/domain/schema'
+import { qualifiedFieldId, splitFieldId } from '@/domain/targetSpecs'
 import type { ExportedFieldMapping } from '@/utils/exportSerializer'
 import { formatAmsterdamTime } from '@/utils/amsterdamTime'
-import { buildSolutionLabel } from '@/utils/mismatchExpressions'
+import {
+  buildDefaultValue,
+  buildOnTopOf,
+  buildSolutionExpression,
+  buildSolutionLabel,
+  buildWithFallback,
+  readDefaultValue,
+} from '@/utils/mismatchExpressions'
+import {
+  claimMismatches,
+  expressionRules,
+  MISMATCH_LABELS,
+  resolvedMismatches,
+  ruleTitle,
+} from '@/domain/coupling'
 
 export interface CreateMappingInput {
   sourceFieldId: string
@@ -238,7 +258,28 @@ export function removeMapping(list: readonly FieldMapping[], id: string): FieldM
   return list.filter((m) => m.id !== id)
 }
 
-export function addRule(
+/** Remove every coupling to a field of the given target spec. */
+export function removeMappingsOfSpec(
+  list: readonly FieldMapping[],
+  specId: string,
+): FieldMapping[] {
+  const kept = list.filter(
+    (m) => m.targetFieldId === null || splitFieldId(m.targetFieldId).specId !== specId,
+  )
+  return kept.length === list.length ? (list as FieldMapping[]) : kept
+}
+
+/** Remove every coupling with a source field; default-value couplings have none and stay. */
+export function removeMappingsOfSource(list: readonly FieldMapping[]): FieldMapping[] {
+  const kept = list.filter((m) => m.sourceFieldId === null)
+  return kept.length === list.length ? (list as FieldMapping[]) : kept
+}
+
+/**
+ * Set the coupling's expression, replacing the one it had: a coupling has one
+ * expression. The name of an alternative storage is no expression and stays.
+ */
+export function setRule(
   list: readonly FieldMapping[],
   mappingId: string,
   rule: Omit<TransformationRule, 'id'>,
@@ -246,9 +287,93 @@ export function addRule(
   if (!list.some((m) => m.id === mappingId)) return list as FieldMapping[]
   return list.map((m) =>
     m.id === mappingId
-      ? { ...m, transformations: [...m.transformations, { ...rule, id: crypto.randomUUID() }] }
+      ? {
+          ...m,
+          transformations: [
+            ...m.transformations.filter((r) => r.resolvesMismatch === 'missing-target'),
+            { ...rule, id: crypto.randomUUID() },
+          ],
+        }
       : m,
   )
+}
+
+/** Keep one of several expressions on an older coupling and drop the others. */
+export function keepRule(
+  list: readonly FieldMapping[],
+  mappingId: string,
+  ruleId: string,
+): FieldMapping[] {
+  const rule = list.find((m) => m.id === mappingId)?.transformations.find((r) => r.id === ruleId)
+  return rule ? setRule(list, mappingId, rule) : (list as FieldMapping[])
+}
+
+const SOLVES: Record<ExpressionSolution['type'], MismatchType> = {
+  truncate: 'truncate',
+  default: 'default',
+  cast: 'cast',
+  'date-format': 'date-format',
+  'static-value': 'missing-source',
+}
+
+/**
+ * Work the solution from an "Oplossen" dialog into the coupling's one
+ * expression, on top of what that already does. A no-op while the user still
+ * has to pick between several expressions.
+ */
+export function addSolution(
+  list: readonly FieldMapping[],
+  mappingId: string,
+  params: ExpressionSolution,
+  sourcePath?: string,
+): FieldMapping[] {
+  const mapping = list.find((m) => m.id === mappingId)
+  if (!mapping) return list as FieldMapping[]
+  const [current, ...others] = expressionRules(mapping)
+  if (others.length > 0) return list as FieldMapping[]
+
+  const type = SOLVES[params.type]
+  const expression = buildSolutionExpression(params, sourcePath)
+  const label = buildSolutionLabel(params)
+  const solved = current ? resolvedMismatches(current) : []
+  const isOnlyDefault =
+    current?.source === 'mismatch-solution' && solved.length === 1 && solved[0] === 'default'
+  const defaultValue = isOnlyDefault ? readDefaultValue(current.expression, sourcePath ?? '') : null
+  // A static value ignores any input, so there is nothing to build on. Nor is
+  // there when the default can't be read: that problem then opens again.
+  if (!current || type === 'missing-source' || (isOnlyDefault && defaultValue === null)) {
+    return setRule(list, mappingId, {
+      expression,
+      label,
+      source: 'mismatch-solution',
+      resolvesMismatch: type,
+      solutionParams: params,
+    })
+  }
+
+  const currentLabel = ruleTitle(current)
+  // A default already has the target's type, so a conversion goes before it.
+  const merged =
+    params.type === 'default'
+      ? {
+          expression: buildWithFallback(current.expression, buildDefaultValue(params)),
+          label: `${currentLabel} + ${label}`,
+        }
+      : defaultValue !== null
+        ? {
+            expression: buildWithFallback(expression, defaultValue),
+            label: `${label} + ${currentLabel}`,
+          }
+        : {
+            expression: buildOnTopOf(current.expression, params),
+            label: `${currentLabel} + ${label}`,
+          }
+  return setRule(list, mappingId, {
+    ...merged,
+    source: current.source,
+    aiExplanation: current.aiExplanation,
+    ...claimMismatches([...solved, type]),
+  })
 }
 
 export function removeRule(
@@ -329,6 +454,17 @@ export function toggleMismatch(
 }
 
 /**
+ * The user's marks from an export. Unknown names can come from a hand-edited
+ * file; a missing storage can't be marked as solved (without a name the export has no destination).
+ */
+function readManuallyResolved(value: unknown): MismatchType[] {
+  if (!Array.isArray(value)) return []
+  return (Object.keys(MISMATCH_LABELS) as MismatchType[]).filter(
+    (type) => type !== 'missing-target' && value.includes(type),
+  )
+}
+
+/**
  * Rebuild the mapping list from an imported export payload. A mapping is
  * flagged `orphaned` when its source or target path no longer resolves against
  * the (freshly imported) schemas. New ids are minted for mappings and rules.
@@ -339,6 +475,10 @@ export function restoreMappings(
   targetSchema: Schema,
 ): FieldMapping[] {
   return exported.map((m) => {
+    const targetFieldId =
+      m.targetField !== null && m.targetSchemaId !== undefined
+        ? qualifiedFieldId(m.targetSchemaId, m.targetField)
+        : m.targetField
     // A source-less coupling (m.sourceField === null) is never orphaned on
     // its source side, nor a target-less one on its target side — there was
     // never a field to lose. Neither side at all can only come from a
@@ -346,7 +486,7 @@ export function restoreMappings(
     const orphaned =
       (m.sourceField === null && m.targetField === null) ||
       (m.sourceField !== null && !sourceSchema.has(m.sourceField)) ||
-      (m.targetField !== null && !targetSchema.has(m.targetField))
+      (targetFieldId !== null && !targetSchema.has(targetFieldId))
     const transformations = m.transformations.map((t) => ({ ...t, id: crypto.randomUUID() }))
     // The alternative storage name travels as its own export field, not as a
     // rule — rebuild the rule here (Feature #194).
@@ -359,11 +499,13 @@ export function restoreMappings(
     const mapping: FieldMapping = {
       id: crypto.randomUUID(),
       sourceFieldId: m.sourceField,
-      targetFieldId: m.targetField,
+      targetFieldId,
       transformations,
       status: 'confirmed',
     }
     if (orphaned) mapping.orphaned = true
+    const manuallyResolved = readManuallyResolved(m.manuallyResolved)
+    if (manuallyResolved.length > 0) mapping.manuallyResolvedMismatches = manuallyResolved
     if (m.comment !== undefined) mapping.comment = m.comment
     if (m.commentedAt !== undefined) mapping.commentedAt = m.commentedAt
     return mapping

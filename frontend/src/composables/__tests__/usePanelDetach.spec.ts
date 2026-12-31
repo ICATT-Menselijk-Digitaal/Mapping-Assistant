@@ -11,8 +11,8 @@ import {
 // browser environment.
 vi.mock('@/router', () => ({
   default: {
-    resolve: (location: { query: { session: string } }) => ({
-      href: `/panel/koppelingen?session=${location.query.session}`,
+    resolve: (location: { query: Record<string, string> }) => ({
+      href: `/panel/koppelingen?${new URLSearchParams(location.query)}`,
     }),
   },
 }))
@@ -56,6 +56,26 @@ describe('usePanelDetach', () => {
       '_blank',
       expect.any(String),
     )
+  })
+
+  it('passes the debug switch on to the detached window', () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue({} as Window)
+    window.history.replaceState({}, '', '/?debug=1')
+
+    usePanelDetach().detachKoppelingenPanel(SESSION)
+    window.history.replaceState({}, '', '/')
+
+    expect(openSpy.mock.calls[0]![0]).toBe('/panel/koppelingen?session=session-a&debug=1')
+  })
+
+  it('passes target scope test mode on to the detached window', () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue({} as Window)
+    window.history.replaceState({}, '', '/?targetScope=1')
+
+    usePanelDetach().detachKoppelingenPanel(SESSION)
+    window.history.replaceState({}, '', '/')
+
+    expect(openSpy.mock.calls[0]![0]).toBe('/panel/koppelingen?session=session-a&targetScope=1')
   })
 
   it('sets koppelingenPanelPopupBlocked and returns false when popup is blocked', () => {

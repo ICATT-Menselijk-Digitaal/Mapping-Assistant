@@ -72,6 +72,25 @@ describe('parseOpenApiSchema', () => {
     expect(schema.all().find((f) => f.name === 'actief')?.dataType).toBe('boolean')
   })
 
+  it('remembers whether a date field has a time', () => {
+    const schema = parseOpenApiSchema({
+      openapi: '3.0.0',
+      components: {
+        schemas: {
+          Status: {
+            properties: {
+              datum: { type: 'string', format: 'date' },
+              moment: { type: 'string', format: 'date-time' },
+              naam: { type: 'string' },
+            },
+          },
+        },
+      },
+    })
+    const notations = Object.fromEntries(schema.all().map((f) => [f.name, f.dateNotation]))
+    expect(notations).toEqual({ datum: 'date', moment: 'date-time', naam: undefined })
+  })
+
   it('maps string with format:date to date dataType', () => {
     const schema = parseOpenApiSchema(minimalOpenApi3)
     expect(schema.all().find((f) => f.name === 'startDatum')?.dataType).toBe('date')

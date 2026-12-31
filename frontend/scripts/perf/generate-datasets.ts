@@ -9,6 +9,7 @@ import * as yaml from 'js-yaml'
 import type { DataType, FieldMapping, SchemaField } from '@/types'
 import type { Schema } from '@/domain/schema'
 import { addDefaultValueCoupling, addMapping } from '@/domain/mappingOps'
+import { createTargetSpec, mergeTargetSpecs, type TargetSpec } from '@/domain/targetSpecs'
 import { parseOpenApiSchemaFiltered, schemasByOperation } from '@/utils/openApiParser'
 import { buildSchemaFromFields } from '@/utils/schemaFromFields'
 import { serializeMappingSet, type ExportedAIStatistics } from '@/utils/exportSerializer'
@@ -131,13 +132,24 @@ async function fetchSchema(
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Fetching ${url} failed (${response.status})`)
   const spec = yaml.load(await response.text())
-  return parseOpenApiSchemaFiltered(spec, schemasByOperation(spec, method, role).names)
+  const { names, inlineSchemas } = schemasByOperation(spec, method, role)
+  return parseOpenApiSchemaFiltered(spec, names, inlineSchemas)
 }
 
-function writeDataset(file: string, source: Schema, target: Schema, mappings: FieldMapping[]) {
+function toTargetSpec(schema: Schema): TargetSpec {
+  return createTargetSpec([], { schema, rawSpec: null })
+}
+
+function writeDataset(
+  file: string,
+  source: Schema,
+  targetSpec: TargetSpec,
+  mappings: FieldMapping[],
+) {
+  const target = mergeTargetSpecs([targetSpec])
   const payload = serializeMappingSet({
-    source: { schema: source, sourceUrl: null },
-    target: { schema: target, sourceUrl: null },
+    source: { schema: source, rawSpec: null },
+    target: { schema: target, specs: [targetSpec] },
     mappings,
     aiStats: NO_AI_STATS,
     exportedAt: EXPORTED_AT,
@@ -150,9 +162,9 @@ function writeDataset(file: string, source: Schema, target: Schema, mappings: Fi
 
 function writeGeneratedDataset() {
   const source = generatedSchema('Gegenereerde bron', 'BronObject')
-  const target = generatedSchema('Gegenereerd doel', 'DoelObject')
+  const targetSpec = toTargetSpec(generatedSchema('Gegenereerd doel', 'DoelObject'))
   const sources = leaves(source)
-  const targets = leaves(target)
+  const targets = leaves(mergeTargetSpecs([targetSpec]))
 
   // One source field coupled to many targets: the "many connections" edge case.
   const hotspot = targets.slice(0, HOTSPOT_COUPLINGS).map((t): Pair => [sources[0]!.id, t.id])
@@ -164,18 +176,18 @@ function writeGeneratedDataset() {
   writeDataset(
     'generated.koppelingsset.json',
     source,
-    target,
+    targetSpec,
     buildMappings(pairs, defaultValueTargets),
   )
 }
 
 async function writeRealDataset() {
   const source = await fetchSchema(DET_SPEC_URL, 'get', 'response')
-  const target = await fetchSchema(OPENZAAK_SPEC_URL, 'post', 'request')
+  const targetSpec = toTargetSpec(await fetchSchema(OPENZAAK_SPEC_URL, 'post', 'request'))
   const sources = leaves(source)
-  const targets = leaves(target)
+  const targets = leaves(mergeTargetSpecs([targetSpec]))
   const pairs = fillPairs(pairByName(sources, targets), sources, targets, COUPLING_COUNT)
-  writeDataset('det-openzaak.koppelingsset.json', source, target, buildMappings(pairs))
+  writeDataset('det-openzaak.koppelingsset.json', source, targetSpec, buildMappings(pairs))
 }
 
 export default async function main(): Promise<void> {

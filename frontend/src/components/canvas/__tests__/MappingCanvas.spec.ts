@@ -7,7 +7,13 @@ import { useMappings } from '@/composables/useMappings'
 import { alternativeStorageName } from '@/domain/mappingOps'
 import { useAISuggestions } from '@/composables/useAISuggestions'
 import type { AiSuggestion } from '@/types'
-import { buildSchema, EMPTY_SCHEMA, type SchemaFieldNode } from '@/domain/schema'
+import {
+  buildSchema,
+  EMPTY_SCHEMA,
+  type SchemaFieldNode,
+  withSpec,
+  type Schema,
+} from '@/domain/schema'
 
 const sourceNodes: SchemaFieldNode[] = [
   { id: 'src-1', name: 'zaakId', path: 'zaakId', dataType: 'string', required: true },
@@ -836,6 +842,34 @@ describe('Source schema upload UI', () => {
 })
 
 // Feature #153 — operation-type–filtered schema display
+describe('Prefilled schema URLs', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  function prefilledUrls(isDev: boolean) {
+    vi.stubEnv('DEV', isDev)
+    vi.stubEnv('VITE_DEFAULT_SOURCE_URL', 'https://example.com/source.json')
+    vi.stubEnv('VITE_DEFAULT_TARGET_URL', 'https://example.com/target.json')
+    const wrapper = mount(MappingCanvas, {
+      global: { plugins: [createPinia()] },
+      props: { sourceSchema: EMPTY_SCHEMA, targetSchema: EMPTY_SCHEMA },
+    })
+    return ['source-url-input', 'target-url-input'].map(
+      (id) => wrapper.find<HTMLInputElement>(`[data-testid="${id}"]`).element.value,
+    )
+  }
+
+  it('uses the env vars during local development', () => {
+    expect(prefilledUrls(true)).toEqual([
+      'https://example.com/source.json',
+      'https://example.com/target.json',
+    ])
+  })
+
+  it('leaves the fields empty in production, even when the env vars are set', () => {
+    expect(prefilledUrls(false)).toEqual(['', ''])
+  })
+})
+
 describe('Operation-type–filtered schema panels', () => {
   const zaakNodes: SchemaFieldNode[] = [
     {
@@ -855,26 +889,16 @@ describe('Operation-type–filtered schema panels', () => {
   ]
   const zaakSchema = buildSchema('ZaakResponse', zaakNodes)
 
-  function mountFiltered(
-    overrides: {
-      sourceEligibleSchemaNames?: string[] | null
-      targetEligibleSchemaNames?: string[] | null
-    } = {},
-  ) {
+  function mountWithSource(sourceSchema: Schema) {
     return mount(MappingCanvas, {
       global: { plugins: [createPinia()] },
-      props: {
-        sourceSchema: zaakSchema,
-        targetSchema: EMPTY_SCHEMA,
-        sourceEligibleSchemaNames: overrides.sourceEligibleSchemaNames ?? null,
-        targetEligibleSchemaNames: overrides.targetEligibleSchemaNames ?? null,
-      },
+      props: { sourceSchema, targetSchema: EMPTY_SCHEMA },
     })
   }
 
   // Scenario: Source panel shows only GET response schemas
-  it('shows the filtered source fields when eligible schema names are provided', () => {
-    const wrapper = mountFiltered({ sourceEligibleSchemaNames: ['ZaakResponse'] })
+  it('shows the source fields instead of the upload UI once a schema is loaded', () => {
+    const wrapper = mountWithSource(zaakSchema)
     const sourceColumn = wrapper.find('[data-testid="source-column"]')
     expect(sourceColumn.text()).toContain('id')
     expect(sourceColumn.text()).toContain('status')
@@ -882,29 +906,17 @@ describe('Operation-type–filtered schema panels', () => {
   })
 
   // Scenario: Source panel communicates clearly when no GET operations exist
-  it('shows a no-schemas message in source when eligible list is empty', () => {
-    const wrapper = mountFiltered({ sourceEligibleSchemaNames: [] })
-    expect(wrapper.find('[data-testid="source-no-schemas"]').exists()).toBe(true)
+  it('explains a source spec without GET operations, and lets the user remove it', () => {
+    const wrapper = mountWithSource(
+      withSpec(EMPTY_SCHEMA, { id: 'bron', name: 'Leeg', color: '#000000' }),
+    )
+    expect(wrapper.get('[data-testid="spec-empty-bron"]').text()).toContain('GET')
+    expect(wrapper.find('[data-testid="spec-remove-bron"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="source-upload"]').exists()).toBe(false)
   })
 
-  // Scenario: Target panel communicates clearly when no POST operations exist
-  it('shows a no-schemas message in target when eligible list is empty', () => {
-    const wrapper = mountFiltered({ targetEligibleSchemaNames: [] })
-    expect(wrapper.find('[data-testid="target-no-schemas"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="target-upload"]').exists()).toBe(false)
-  })
-
-  it('shows upload UI in source when eligibleSchemaNames is null (backwards compat)', () => {
-    const wrapper = mount(MappingCanvas, {
-      global: { plugins: [createPinia()] },
-      props: {
-        sourceSchema: EMPTY_SCHEMA,
-        targetSchema: EMPTY_SCHEMA,
-        sourceEligibleSchemaNames: null,
-      },
-    })
+  it('shows upload UI in source when no schema is loaded', () => {
+    const wrapper = mountWithSource(EMPTY_SCHEMA)
     expect(wrapper.find('[data-testid="source-upload"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="source-no-schemas"]').exists()).toBe(false)
   })
 })

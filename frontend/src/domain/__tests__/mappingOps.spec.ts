@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import jsonata from 'jsonata'
 import { buildSchema } from '@/domain/schema'
 import type { FieldMapping } from '@/types/mapping'
 import type { ExportedFieldMapping } from '@/utils/exportSerializer'
 import { formatAmsterdamTime } from '@/utils/amsterdamTime'
 import {
+  addSolution,
   addAlternativeStorageCoupling,
   addDefaultValueCoupling,
   addMapping,
@@ -12,7 +14,7 @@ import {
   hasCouplingForSource,
   setAlternativeStorage,
   usedAlternativeStorageNames,
-  addRule,
+  setRule,
   hasCouplingForTarget,
   makeMapping,
   MAX_COMMENT_LENGTH,
@@ -73,9 +75,9 @@ describe('mappingOps', () => {
     expect(removeMapping([m], m.id)).toEqual([])
   })
 
-  it('addRule / updateRule / removeRule edit a mapping immutably and keep rule ids', () => {
+  it('setRule / updateRule / removeRule edit a mapping immutably and keep rule ids', () => {
     const m = base()
-    let list = addRule([m], m.id, { expression: '$', label: 'identity', source: 'manual' })
+    let list = setRule([m], m.id, { expression: '$', label: 'identity', source: 'manual' })
     const ruleId = list[0]!.transformations[0]!.id
 
     list = updateRule(list, m.id, ruleId, { label: 'renamed', id: 'should-be-ignored' as never })
@@ -163,15 +165,77 @@ describe('mappingOps', () => {
 
   it('returns the SAME reference on a no-op (unknown id) so callers can skip the write', () => {
     const m = base()
-    const list = addRule([m], m.id, { expression: '$', label: 'x', source: 'manual' })
+    const list = setRule([m], m.id, { expression: '$', label: 'x', source: 'manual' })
 
     expect(removeMapping(list, 'missing')).toBe(list)
-    expect(addRule(list, 'missing', { expression: '$', label: 'x', source: 'manual' })).toBe(list)
+    expect(setRule(list, 'missing', { expression: '$', label: 'x', source: 'manual' })).toBe(list)
     expect(removeRule(list, m.id, 'missing-rule')).toBe(list)
     expect(updateRule(list, m.id, 'missing-rule', { label: 'x' })).toBe(list)
     expect(toggleMismatch(list, 'missing', 'truncate')).toBe(list)
     expect(setComment(list, 'missing', 'hi')).toBe(list)
     expect(removeComment(list, 'missing')).toBe(list)
+  })
+
+  describe('addSolution: a conversion on top of a default', () => {
+    const toDate = {
+      type: 'cast',
+      from: 'string',
+      to: 'date',
+      sourceNotation: 'd-m-y',
+      targetNotation: 'date',
+    } as const
+    const withDefault = () => {
+      const mapping = base()
+      const list = addSolution(
+        [mapping],
+        mapping.id,
+        { type: 'default', value: '2000-01-01', dataType: 'date' },
+        'zaak-type.datum',
+      )
+      return { id: mapping.id, list }
+    }
+    // An export doesn't hold the dialog's input.
+    const imported = (list: FieldMapping[], expression?: string): FieldMapping[] =>
+      list.map((m) => ({
+        ...m,
+        transformations: m.transformations.map((r) => ({
+          ...r,
+          solutionParams: undefined,
+          expression: expression ?? r.expression,
+        })),
+      }))
+
+    it.each([
+      ['new', (list: FieldMapping[]) => list],
+      ['imported', (list: FieldMapping[]) => imported(list)],
+    ])('uses the default for text that is no date (%s rule)', async (_, prepare) => {
+      const { id, list } = withDefault()
+      const rules = addSolution(prepare(list), id, toDate, 'zaak-type.datum')[0]!.transformations
+      expect(rules).toHaveLength(1)
+      expect(rules[0]).toMatchObject({ resolvesMismatch: 'default', alsoResolves: ['cast'] })
+      const evaluate = (datum: unknown) =>
+        jsonata(rules[0]!.expression).evaluate({ 'zaak-type': { datum } })
+      expect(await evaluate('29-12-2026')).toBe('2026-12-29')
+      expect(await evaluate('onbekend')).toBe('2000-01-01')
+      expect(await evaluate(null)).toBe('2000-01-01')
+    })
+
+    it('reads a default from an older export, which has the path without backticks', async () => {
+      const { id, list } = withDefault()
+      const old = imported(list, 'zaak-type.datum != null ? zaak-type.datum : "2000-01-01"')
+      const rule = addSolution(old, id, toDate, 'zaak-type.datum')[0]!.transformations[0]!
+      expect(await jsonata(rule.expression).evaluate({ 'zaak-type': { datum: 'onbekend' } })).toBe(
+        '2000-01-01',
+      )
+    })
+
+    it('reopens the default problem when the default value cannot be read', () => {
+      const { id, list } = withDefault()
+      const changed = imported(list, '$exists(x) ? x : "2000-01-01"')
+      const rule = addSolution(changed, id, toDate, 'zaak-type.datum')[0]!.transformations[0]!
+      expect(rule.resolvesMismatch).toBe('cast')
+      expect(rule.alsoResolves).toBeUndefined()
+    })
   })
 
   describe('setComment / removeComment', () => {
@@ -231,7 +295,7 @@ describe('mappingOps', () => {
     const m = base()
     const list = [m]
     expect(removeMapping(list, m.id)).not.toBe(list)
-    expect(addRule(list, m.id, { expression: '$', label: 'x', source: 'manual' })).not.toBe(list)
+    expect(setRule(list, m.id, { expression: '$', label: 'x', source: 'manual' })).not.toBe(list)
     expect(toggleMismatch(list, m.id, 'truncate')).not.toBe(list)
   })
 
@@ -272,12 +336,12 @@ describe('mappingOps', () => {
     })
 
     // A default value is resolved the same way any other mismatch is: a
-    // transformation rule. addRule/removeRule need no special-casing for a
+    // transformation rule. setRule/removeRule need no special-casing for a
     // source-less coupling — removing the rule makes it unresolved again
     // exactly like it does for any other mismatch type.
-    it('a default value is set and removed via the generic addRule/removeRule ops', () => {
+    it('a default value is set and removed via the generic setRule/removeRule ops', () => {
       const { list, created } = addDefaultValueCoupling([], { targetFieldId: 't1' })
-      const withValue = addRule([...list], created!.id, {
+      const withValue = setRule([...list], created!.id, {
         expression: '"actief"',
         label: 'Standaardwaarde: actief',
         source: 'mismatch-solution',
@@ -376,7 +440,7 @@ describe('mappingOps', () => {
 
     it('setAlternativeStorage keeps unrelated rules on the coupling', () => {
       const { list, created } = addAlternativeStorageCoupling([], { sourceFieldId: 's1' })
-      const withManual = addRule(list, created!.id, {
+      const withManual = setRule(list, created!.id, {
         expression: '$substring(s1, 0, 10)',
         label: 'Inkorten',
         source: 'manual',

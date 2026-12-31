@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick } from 'vue'
 import type { Schema } from '@/domain/schema'
+import { specOfField, targetPathOf } from '@/domain/targetSpecs'
 import { useMappings } from '@/composables/useMappings'
 import { storeToRefs } from 'pinia'
 import AISuggestionPanel from './AISuggestionPanel.vue'
 import FieldPath from './FieldPath.vue'
+import SpecBadge from './SpecBadge.vue'
+import SpecFilter from './SpecFilter.vue'
 import { useAISuggestions } from '@/composables/useAISuggestions'
 import {
   analyze,
@@ -36,6 +39,15 @@ const pendingDeleteId = ref<string | null>(null)
 const searchQuery = ref('')
 const filterStatus = ref<'all' | 'actionRequired'>('all')
 const filterComment = ref(false)
+const selectedSpecIds = ref<readonly string[]>([])
+// With one target spec there is nothing to tell apart: no badges, no filter.
+const hasMultipleSpecs = computed(() => props.targetSchema.specs.length > 1)
+// Ignores specs that were removed while they were selected.
+const activeSpecIds = computed(() =>
+  hasMultipleSpecs.value
+    ? selectedSpecIds.value.filter((id) => props.targetSchema.specs.some((s) => s.id === id))
+    : [],
+)
 const currentTab = computed(() => props.activeTab ?? 'koppelingen')
 const rowRefs = ref<Map<string, HTMLElement>>(new Map())
 
@@ -72,7 +84,6 @@ const rows = computed(() =>
       id: m.id,
       sourceFieldId: m.sourceFieldId,
       targetFieldId: m.targetFieldId,
-      validationStatus: m.validationStatus,
       orphaned,
       isDefaultValueCoupling,
       isAlternativeStorageCoupling,
@@ -81,6 +92,8 @@ const rows = computed(() =>
       missingTarget: orphaned && !target && !isAlternativeStorageCoupling,
       source,
       target,
+      targetPath: m.targetFieldId ? targetPathOf(props.targetSchema, m.targetFieldId) : null,
+      spec: hasMultipleSpecs.value ? specOfField(props.targetSchema, m.targetFieldId) : undefined,
       isComplete: analysis ? isResolved(analysis, m) : false,
       hasComment: m.comment !== undefined,
       comment: m.comment,
@@ -91,21 +104,16 @@ const rows = computed(() =>
 
 const commentCount = computed(() => rows.value.filter((r) => r.hasComment).length)
 
-function statusIcon(row: { validationStatus: string; isComplete: boolean }): {
+function statusIcon(row: { isComplete: boolean }): {
   text: string
   symbol: string
 } {
-  if (row.validationStatus === 'incompatible') return { text: 'text-red-500', symbol: '✕' }
-  if (row.validationStatus === 'constrained' && !row.isComplete)
-    return { text: 'text-amber-600', symbol: '!' }
+  if (!row.isComplete) return { text: 'text-amber-600', symbol: '!' }
   return { text: 'text-emerald-600', symbol: '✓' }
 }
 
-function requiresAction(row: { validationStatus: string; isComplete: boolean }): boolean {
-  return (
-    row.validationStatus === 'incompatible' ||
-    (row.validationStatus === 'constrained' && !row.isComplete)
-  )
+function requiresAction(row: { isComplete: boolean }): boolean {
+  return !row.isComplete
 }
 
 const filteredRows = computed(() => {
@@ -114,10 +122,13 @@ const filteredRows = computed(() => {
   return rows.value.filter((r) => {
     if (status === 'actionRequired' && !requiresAction(r)) return false
     if (filterComment.value && !r.hasComment) return false
+    // A coupling without a target field (alternative storage) is in no spec.
+    if (activeSpecIds.value.length > 0 && !(r.spec && activeSpecIds.value.includes(r.spec.id)))
+      return false
     if (!q) return true
     return (
       (r.source?.path ?? r.sourceFieldId ?? '').toLowerCase().includes(q) ||
-      (r.target?.path ?? r.targetFieldId ?? '').toLowerCase().includes(q) ||
+      (r.targetPath ?? '').toLowerCase().includes(q) ||
       (r.alternativeStorage ?? '').toLowerCase().includes(q)
     )
   })
@@ -260,6 +271,12 @@ function cancelDelete() {
           Met opmerking · {{ commentCount }}
         </button>
       </div>
+      <SpecFilter
+        v-if="hasMultipleSpecs"
+        :model-value="activeSpecIds"
+        :specs="targetSchema.specs"
+        @update:model-value="selectedSpecIds = $event"
+      />
     </div>
 
     <!-- AI Suggesties tab -->
@@ -287,6 +304,7 @@ function cancelDelete() {
       data-testid="no-results"
     >
       <p v-if="searchQuery">Geen koppelingen gevonden voor '{{ searchQuery }}'.</p>
+      <p v-else-if="activeSpecIds.length > 0">Geen koppelingen gevonden met deze filters.</p>
       <p v-else>Geen koppelingen die actie vereisen.</p>
     </div>
 
@@ -342,7 +360,7 @@ function cancelDelete() {
                 fieldTypeBadge(row.source.dataType).bg,
                 fieldTypeBadge(row.source.dataType).text,
               ]"
-              >{{ fieldTypeBadge(row.source.dataType).label }}</span
+              >{{ fieldTypeBadge(row.source.dataType, row.source.dateNotation).label }}</span
             >
           </div>
 
@@ -382,7 +400,8 @@ function cancelDelete() {
                   >⚠</span
                 ></span
               >
-              <template v-else>{{ row.targetFieldId }}</template>
+              <template v-else>{{ row.targetPath }}</template>
+              <span v-if="row.spec" class="flex mt-0.5"><SpecBadge :spec="row.spec" /></span>
             </span>
             <span
               v-if="row.target"
@@ -391,7 +410,7 @@ function cancelDelete() {
                 fieldTypeBadge(row.target.dataType).bg,
                 fieldTypeBadge(row.target.dataType).text,
               ]"
-              >{{ fieldTypeBadge(row.target.dataType).label }}</span
+              >{{ fieldTypeBadge(row.target.dataType, row.target.dateNotation).label }}</span
             >
           </div>
 
@@ -449,7 +468,7 @@ function cancelDelete() {
             Bronveld niet gevonden: <span class="font-mono">{{ row.sourceFieldId }}</span>
           </div>
           <div v-if="row.missingTarget" data-testid="orphan-missing-target">
-            Doelveld niet gevonden: <span class="font-mono">{{ row.targetFieldId }}</span>
+            Doelveld niet gevonden: <span class="font-mono">{{ row.targetPath }}</span>
           </div>
         </div>
       </div>
@@ -475,8 +494,9 @@ function cancelDelete() {
             <template v-else-if="pendingDeleteRow.isAlternativeStorageCoupling">
               Alternatieve opslag: {{ pendingDeleteRow.alternativeStorage ?? '—' }}
             </template>
-            <template v-else>{{ pendingDeleteRow.targetFieldId }}</template>
+            <template v-else>{{ pendingDeleteRow.targetPath }}</template>
           </p>
+          <SpecBadge v-if="pendingDeleteRow.spec" :spec="pendingDeleteRow.spec" />
         </div>
         <div class="flex justify-end gap-2">
           <button

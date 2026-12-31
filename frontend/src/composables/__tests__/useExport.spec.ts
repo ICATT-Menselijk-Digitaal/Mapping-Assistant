@@ -6,6 +6,7 @@ import { useExport } from '../useExport'
 import { useMappings } from '../useMappings'
 import { useAISuggestions } from '../useAISuggestions'
 import { buildSchema, type SchemaFieldNode } from '@/domain/schema'
+import { createTargetSpec, mergeTargetSpecs } from '@/domain/targetSpecs'
 
 function node(
   overrides: Partial<SchemaFieldNode> & { name: string; id: string; path: string },
@@ -17,7 +18,11 @@ const sourceSchema = buildSchema('Source', [
   node({ name: 'customerId', id: 'customerId', path: 'customerId' }),
 ])
 
-const targetSchema = buildSchema('Target', [node({ name: 'id', id: 'id', path: 'id' })])
+const targetSpec = createTargetSpec([], {
+  schema: buildSchema('Target', [node({ name: 'id', id: 'id', path: 'id' })]),
+  rawSpec: null,
+})
+const targetSchema = mergeTargetSpecs([targetSpec])
 
 // Let the fire-and-forget persist settle.
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -29,19 +34,25 @@ beforeEach(() => {
 describe('useExport', () => {
   it('returns an export with metadata, schemas, mappings, and statistics block', () => {
     const mappings = useMappings()
-    mappings.createMapping({ sourceFieldId: 'customerId', targetFieldId: 'id' })
+    mappings.createMapping({ sourceFieldId: 'customerId', targetFieldId: 'target#/id' })
 
     const exporter = useExport()
     const result = exporter.exportMappingSet(
-      { schema: sourceSchema, sourceUrl: 'https://src' },
-      { schema: targetSchema, sourceUrl: 'https://tgt' },
+      { schema: sourceSchema, rawSpec: { openapi: '3.0.0' } },
+      { schema: targetSchema, specs: [{ ...targetSpec, rawSpec: { openapi: '3.1.0' } }] },
     )
 
     expect(result.metadata.exportVersion).toBe(1)
-    expect(result.sourceSchema).toEqual({ name: 'Source', sourceUrl: 'https://src' })
-    expect(result.targetSchema).toEqual({ name: 'Target', sourceUrl: 'https://tgt' })
+    expect(result.sourceSchema).toEqual({ name: 'Source', openApiSpec: { openapi: '3.0.0' } })
+    expect(result.targetSchemas).toEqual([
+      { id: 'target', name: 'Target', openApiSpec: { openapi: '3.1.0' } },
+    ])
     expect(result.fieldMappings).toHaveLength(1)
-    expect(result.fieldMappings[0]).toMatchObject({ sourceField: 'customerId', targetField: 'id' })
+    expect(result.fieldMappings[0]).toMatchObject({
+      sourceField: 'customerId',
+      targetSchemaId: 'target',
+      targetField: 'id',
+    })
     expect(result.fieldMappings[0]).not.toHaveProperty('status')
     expect(result.statistics.ai.totalGenerated).toBe(0)
   })
@@ -55,8 +66,8 @@ describe('useExport', () => {
 
     const exporter = useExport()
     const result = exporter.exportMappingSet(
-      { schema: sourceSchema, sourceUrl: null },
-      { schema: targetSchema, sourceUrl: null },
+      { schema: sourceSchema, rawSpec: null },
+      { schema: targetSchema, specs: [targetSpec] },
     )
 
     expect(result.statistics.ai).toEqual({
@@ -70,8 +81,8 @@ describe('useExport', () => {
   it('emits a MappingSetExported event with the correct type and timestamp', () => {
     const exporter = useExport()
     exporter.exportMappingSet(
-      { schema: sourceSchema, sourceUrl: null },
-      { schema: targetSchema, sourceUrl: null },
+      { schema: sourceSchema, rawSpec: null },
+      { schema: targetSchema, specs: [targetSpec] },
     )
 
     const event = exporter.lastEvent.value
@@ -84,8 +95,8 @@ describe('useExport', () => {
   describe('export version', () => {
     const exportOnce = (exporter = useExport()) =>
       exporter.exportMappingSet(
-        { schema: sourceSchema, sourceUrl: null },
-        { schema: targetSchema, sourceUrl: null },
+        { schema: sourceSchema, rawSpec: null },
+        { schema: targetSchema, specs: [targetSpec] },
       )
 
     // Scenario: First export of a fresh coupling set is export version 1
@@ -148,8 +159,8 @@ describe('useExport', () => {
   it('produces an export with empty fieldMappings when no mappings exist', () => {
     const exporter = useExport()
     const result = exporter.exportMappingSet(
-      { schema: sourceSchema, sourceUrl: null },
-      { schema: targetSchema, sourceUrl: null },
+      { schema: sourceSchema, rawSpec: null },
+      { schema: targetSchema, specs: [targetSpec] },
     )
 
     expect(result.fieldMappings).toHaveLength(0)

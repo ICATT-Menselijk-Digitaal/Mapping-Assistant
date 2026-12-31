@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import jsonata from 'jsonata'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useMappings } from '@/composables/useMappings'
 import { buildSchema, type SchemaFieldNode } from '@/domain/schema'
@@ -7,14 +8,6 @@ import { analyze, isResolved } from '@/domain/coupling'
 import { MAX_COMMENT_LENGTH } from '@/domain/mappingOps'
 import CouplingDetailPanel from '../CouplingDetailPanel.vue'
 import TruncationDialog from '../TruncationDialog.vue'
-
-vi.mock('@/composables/useTransformationSuggestions', () => ({
-  useTransformationSuggestions: () => ({
-    generateSuggestion: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-    loadingMappingIds: new Set<string>(),
-    generatedSuggestions: {},
-  }),
-}))
 
 const srcNodes: SchemaFieldNode[] = [
   {
@@ -26,7 +19,17 @@ const srcNodes: SchemaFieldNode[] = [
     required: false,
   },
   { id: 'src-compatible', name: 'naam', path: 'naam', dataType: 'string', required: false },
-  { id: 'src-incompatible', name: 'adres', path: 'adres', dataType: 'object', required: false },
+  { id: 'src-object', name: 'adres', path: 'adres', dataType: 'object', required: false },
+  { id: 'src-date', name: 'einddatum', path: 'einddatum', dataType: 'date', required: false },
+  {
+    id: 'src-day',
+    name: 'dag',
+    path: 'dag',
+    dataType: 'date',
+    dateNotation: 'date',
+    required: false,
+  },
+  { id: 'src-bool', name: 'afgerond', path: 'afgerond', dataType: 'boolean', required: false },
   { id: 'src-num', name: 'bedrag', path: 'bedrag', dataType: 'number', required: false },
 ]
 const tgtNodes: SchemaFieldNode[] = [
@@ -40,7 +43,7 @@ const tgtNodes: SchemaFieldNode[] = [
   },
   { id: 'tgt-compatible', name: 'label', path: 'label', dataType: 'string', required: false },
   {
-    id: 'tgt-incompatible',
+    id: 'tgt-description',
     name: 'omschrijving',
     path: 'omschrijving',
     dataType: 'string',
@@ -56,6 +59,24 @@ const tgtNodes: SchemaFieldNode[] = [
     dataType: 'object',
     required: false,
   },
+  {
+    id: 'tgt-moment',
+    name: 'moment',
+    path: 'moment',
+    dataType: 'date',
+    dateNotation: 'date-time',
+    required: true,
+  },
+  {
+    id: 'tgt-enum',
+    name: 'status',
+    path: 'status',
+    dataType: 'string',
+    enumValues: ['open', 'dicht'],
+    required: true,
+  },
+  { id: 'tgt-date-req', name: 'slot', path: 'slot', dataType: 'date', required: true },
+  { id: 'tgt-bool-req', name: 'open', path: 'open', dataType: 'boolean', required: true },
   { id: 'tgt-array', name: 'labels', path: 'labels', dataType: 'array', required: false },
 ]
 const sourceSchema = buildSchema('bron', srcNodes)
@@ -138,13 +159,22 @@ describe('CouplingDetailPanel — basics', () => {
     expect(wrapper.find('[data-testid="detail-validation-section"]').text()).toContain('compatibel')
   })
 
-  it('shows incompatibility reason and remap note for an incompatible mapping', async () => {
-    const { wrapper } = mountPanel('src-incompatible', 'tgt-incompatible')
+  it('lets AI or an own expression solve a conversion MAP has no solution for', async () => {
+    const { wrapper, store, mapping } = mountPanel('src-object', 'tgt-description')
+    const status = () => wrapper.find('[data-testid="detail-validation-section"]').text()
+    expect(status()).toContain('Transformatie vereist')
+    expect(wrapper.find('[data-testid="mismatch-solve-cast"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ai-suggestion-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="add-expression-btn"]').exists()).toBe(true)
+
+    store.setTransformationRule(mapping.id, {
+      expression: 'adres.straat',
+      label: 'Straat',
+      source: 'manual',
+      resolvesMismatch: 'cast',
+    })
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-testid="detail-validation-section"]').text()).toMatch(
-      /object|string/i,
-    )
-    expect(wrapper.find('[data-testid="remap-note"]').exists()).toBe(true)
+    expect(status()).toContain('Alle problemen opgelost')
   })
 
   it('clears the selected mapping when the close button is clicked', async () => {
@@ -184,7 +214,7 @@ describe('CouplingDetailPanel — mismatch detection', () => {
   // Scenario: A resolved mismatch shows confirmed status
   it('shows resolved status when a truncation rule exists', async () => {
     const { wrapper, store, mapping } = mountPanel()
-    store.addTransformationRule(mapping.id, {
+    store.setTransformationRule(mapping.id, {
       expression: '$substring($, 0, 47) & "..."',
       label: 'Afkappen',
       source: 'mismatch-solution',
@@ -200,7 +230,7 @@ describe('CouplingDetailPanel — mismatch detection', () => {
     const badge = () => wrapper.find('[data-testid="detail-validation-section"]').text()
     expect(badge()).toContain('Transformatie vereist')
 
-    store.addTransformationRule(mapping.id, {
+    store.setTransformationRule(mapping.id, {
       expression: '$substring($, 0, 47) & "..."',
       label: 'Afkappen',
       source: 'mismatch-solution',
@@ -239,7 +269,7 @@ describe('CouplingDetailPanel — manual mismatch resolution', () => {
   // Scenario: Mismatch already resolved by a transformation rule does not show the manual toggle
   it('does not show mark-resolved toggle when mismatch is resolved by a rule', async () => {
     const { wrapper, store, mapping } = mountPanel()
-    store.addTransformationRule(mapping.id, {
+    store.setTransformationRule(mapping.id, {
       expression: '$substring($, 0, 47) & "..."',
       label: 'Afkappen',
       source: 'mismatch-solution',
@@ -287,25 +317,40 @@ describe('CouplingDetailPanel — manual mismatch resolution', () => {
 })
 
 describe('CouplingDetailPanel — rule list', () => {
-  // Scenario: A conflict warning appears when two rules share the same resolvesMismatch type
-  it('shows conflict warning on both cards when two rules share the same resolvesMismatch type', async () => {
-    const { wrapper, store, mapping } = mountPanel()
-    store.addTransformationRule(mapping.id, {
-      expression: '$substring($, 0, 47) & "..."',
-      label: 'Afkappen 1',
-      source: 'mismatch-solution',
-      resolvesMismatch: 'truncate',
+  // Only possible on a workspace or export from before the one-expression rule.
+  it('makes the user pick one when an older coupling has several expressions', async () => {
+    const store = useMappings()
+    const rule = (expression: string) => ({
+      expression,
+      label: expression,
+      source: 'manual' as const,
     })
-    store.addTransformationRule(mapping.id, {
-      expression: '$substring($, 0, 44) & "..."',
-      label: 'Afkappen 2',
-      source: 'manual',
-      resolvesMismatch: 'truncate',
-    })
-    await wrapper.vm.$nextTick()
-    const icons = wrapper.findAll('[data-testid="conflict-warning"]')
-    expect(icons).toHaveLength(2)
-    expect(icons[0]!.attributes('title')).toBe('Twee regels lossen hetzelfde probleem op')
+    store.restoreMappings(
+      [
+        {
+          sourceField: 'src-str-long',
+          targetField: 'tgt-str-short',
+          transformations: [
+            { ...rule('$trim(bronveld)'), resolvesMismatch: 'truncate' as const },
+            rule('$uppercase(bronveld)'),
+          ],
+        },
+      ],
+      sourceSchema,
+      targetSchema,
+    )
+    store.selectMapping(store.mappings[0]!.id)
+    const wrapper = mount(CouplingDetailPanel, { props: { sourceSchema, targetSchema } })
+    const status = () => wrapper.find('[data-testid="detail-validation-section"]').text()
+
+    expect(status()).toContain('Kies welke transformatieregel')
+    expect(wrapper.find('ol').exists()).toBe(false)
+
+    const keep = store.mappings[0]!.transformations[0]!.id
+    await wrapper.find(`[data-testid="rule-keep-${keep}"]`).trigger('click')
+    expect(store.mappings[0]!.transformations.map((r) => r.expression)).toEqual(['$trim(bronveld)'])
+    expect(status()).toContain('Alle problemen opgelost')
+    expect(wrapper.findAll('ol > li')).toHaveLength(3)
   })
 
   // Scenario: The inline expression editor saves a manual rule
@@ -337,7 +382,7 @@ describe('CouplingDetailPanel — rule list', () => {
   // Scenario: Deleting a rule that resolved a mismatch reverts the mismatch to unresolved
   it('reverts mismatch to unresolved when the resolving rule is deleted', async () => {
     const { wrapper, store, mapping } = mountPanel()
-    store.addTransformationRule(mapping.id, {
+    store.setTransformationRule(mapping.id, {
       expression: '$substring($, 0, 47) & "..."',
       label: 'Afkappen',
       source: 'mismatch-solution',
@@ -725,7 +770,7 @@ describe('CouplingDetailPanel — default-value coupling (Feature #163)', () => 
   it('Transformatieregels section is available for a source-less coupling', async () => {
     const { wrapper } = mountDefaultValuePanel()
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('Transformatieregels')
+    expect(wrapper.text()).toContain('Transformatieregel')
   })
 })
 
@@ -762,6 +807,20 @@ describe('CouplingDetailPanel — alternative-storage coupling (Feature #194)', 
       'Transformatie vereist',
     )
     expect(wrapper.find('[data-testid="ai-suggestion-btn"]').exists()).toBe(false)
+  })
+
+  it('only lets the user pick a storage, without an expression step', async () => {
+    const { wrapper, store, mapping } = mountAlternativeStoragePanel()
+    expect(wrapper.find('[data-testid="add-expression-btn"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Nog geen opslag gekozen.')
+    expect(wrapper.text()).not.toContain('Transformatieregel')
+
+    // An expression from an earlier version stays visible and can be removed.
+    store.setTransformationRule(mapping.id, { expression: '1', label: '1', source: 'manual' })
+    await wrapper.vm.$nextTick()
+    const { id } = store.mappings[0]!.transformations[0]!
+    expect(wrapper.find(`[data-testid="rule-edit-${id}"]`).exists()).toBe(false)
+    expect(wrapper.find(`[data-testid="rule-delete-${id}"]`).exists()).toBe(true)
   })
 
   // No name, no destination in the export — so no manual "Markeer als opgelost".
@@ -859,7 +918,7 @@ describe('CouplingDetailPanel — alternative-storage coupling (Feature #194)', 
   // Scenario: Several names in use are offered as suggestions
   it('suggests every name in use and pre-fills none when there are several', async () => {
     nameAnother('src-num', 'PDF')
-    nameAnother('src-incompatible', 'Archief')
+    nameAnother('src-object', 'Archief')
     const { wrapper } = mountAlternativeStoragePanel()
     await wrapper.vm.$nextTick()
 
@@ -941,5 +1000,306 @@ describe('CouplingDetailPanel — alternative-storage coupling (Feature #194)', 
 
     expect(wrapper.find('[data-testid="mismatch-status-missing-target"]').text()).toContain('●')
     expect(wrapper.find('[data-testid="detail-target-dash"]').exists()).toBe(true)
+  })
+})
+
+describe('CouplingDetailPanel — solving flow', () => {
+  type Wrapper = ReturnType<typeof mountPanel>['wrapper']
+  const click = (wrapper: Wrapper, testid: string) =>
+    wrapper.find(`[data-testid="${testid}"]`).trigger('click')
+  const has = (wrapper: Wrapper, testid: string) =>
+    wrapper.find(`[data-testid="${testid}"]`).exists()
+  const expanded = (wrapper: Wrapper, testid: string) =>
+    wrapper.find(`[data-testid="${testid}"]`).attributes('aria-expanded')
+
+  beforeEach(() => vi.stubEnv('VITE_OPENROUTER_API_KEY', 'test-key'))
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  function stubAi(answer: object) {
+    const content = JSON.stringify(answer)
+    const fetchSpy = vi.fn<typeof fetch>().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ choices: [{ message: { content } }] }),
+    } as unknown as Response)
+    vi.stubGlobal('fetch', fetchSpy)
+    return fetchSpy
+  }
+
+  it('shows the steps in order: detected problems, AI, own expression', () => {
+    const { wrapper } = mountPanel()
+    const steps = wrapper.findAll('ol > li').map((li) => li.text())
+    expect(steps).toHaveLength(3)
+    expect(steps[0]).toContain('Gedetecteerde problemen')
+    expect(steps[1]).toContain('Laat AI een regel maken')
+    expect(steps[2]).toContain('Schrijf zelf een expressie')
+  })
+
+  it('keeps the later steps collapsed while the first one can solve the problem', () => {
+    const { wrapper } = mountPanel('src-compatible', 'tgt-bool')
+    expect(has(wrapper, 'mismatch-solve-cast')).toBe(true)
+    expect(expanded(wrapper, 'ai-step-toggle')).toBe('false')
+    expect(expanded(wrapper, 'add-expression-btn')).toBe('false')
+  })
+
+  it('offers no "Oplossen" when MAP cannot solve it, and opens the AI step instead', () => {
+    const { wrapper } = mountPanel('src-num', 'tgt-date-req')
+    expect(has(wrapper, 'mismatch-solve-cast')).toBe(false)
+    expect(has(wrapper, 'mismatch-solve-default')).toBe(false)
+    expect(has(wrapper, 'mismatch-hint-cast')).toBe(true)
+    expect(expanded(wrapper, 'ai-step-toggle')).toBe('true')
+  })
+
+  it.each(['cast first', 'default first'])(
+    'solves a conversion and a default with one working rule (%s)',
+    async (order) => {
+      const { wrapper, store } = mountPanel('src-compatible', 'tgt-bool-req')
+      const solve = {
+        cast: async () => {
+          await click(wrapper, 'mismatch-solve-cast')
+          await click(wrapper, 'save-button')
+        },
+        default: async () => {
+          await click(wrapper, 'mismatch-solve-default')
+          await wrapper.find('[data-testid="default-value-input"]').setValue('false')
+          await click(wrapper, 'save-button')
+        },
+      }
+      if (order === 'cast first') {
+        await solve.cast()
+        await solve.default()
+      } else {
+        await solve.default()
+        await solve.cast()
+      }
+
+      const rules = store.mappings[0]!.transformations
+      expect(rules).toHaveLength(1)
+      const evaluate = (naam: unknown) => jsonata(rules[0]!.expression).evaluate({ naam })
+      expect(await evaluate('ja')).toBe(true)
+      expect(await evaluate(null)).toBe(false)
+      expect(wrapper.find('[data-testid="detail-validation-section"]').text()).toContain(
+        'Alle problemen opgelost',
+      )
+    },
+  )
+
+  it('shows the same tags as the schema panels, and the limits as text', () => {
+    const { wrapper } = mountPanel('src-str-long', 'tgt-enum')
+    const side = (name: string) => wrapper.find(`[data-testid="detail-${name}-field"]`)
+    const tags = (name: string) =>
+      side(name)
+        .findAll('[data-testid="field-badges"] > span')
+        .map((tag) => tag.text())
+    expect(tags('source')).toEqual(['str'])
+    expect(side('source').text()).toContain('max. 200 tekens')
+    expect(tags('target')).toEqual(['str', 'enum', 'REQ'])
+    expect(side('target').text()).toContain('vaste waarden: open, dicht')
+  })
+
+  it('solves an optional date for a required date-time field with one rule', async () => {
+    const { wrapper, store } = mountPanel('src-day', 'tgt-moment')
+    expect(wrapper.find('[data-testid="detail-target-field"]').text()).toContain('datetime')
+
+    await click(wrapper, 'mismatch-solve-default')
+    const input = wrapper.find('[data-testid="default-value-input"]')
+    await input.setValue('2026-01-01')
+    await click(wrapper, 'save-button')
+    expect(has(wrapper, 'default-value-error')).toBe(true)
+    await input.setValue('2026-01-01T12:00:00Z')
+    await click(wrapper, 'save-button')
+    await click(wrapper, 'mismatch-solve-date-format')
+    await click(wrapper, 'save-button')
+
+    const rules = store.mappings[0]!.transformations
+    expect(rules).toHaveLength(1)
+    const evaluate = (dag: unknown) => jsonata(rules[0]!.expression).evaluate({ dag })
+    expect(await evaluate('2026-04-03')).toBe('2026-04-03T00:00:00Z')
+    expect(await evaluate(null)).toBe('2026-01-01T12:00:00Z')
+    expect(wrapper.find('[data-testid="detail-validation-section"]').text()).toContain(
+      'Alle problemen opgelost',
+    )
+  })
+
+  it('offers no automatic solution for a target with fixed values', async () => {
+    const { wrapper, store, mapping } = mountPanel('src-bool', 'tgt-enum')
+    expect(wrapper.find('[data-testid="detail-target-field"]').text()).toContain('open, dicht')
+    expect(has(wrapper, 'mismatch-hint-enum')).toBe(true)
+    expect(has(wrapper, 'mismatch-solve-enum')).toBe(false)
+    // A default alone would pass on true/false, which the target refuses.
+    expect(has(wrapper, 'mismatch-solve-default')).toBe(false)
+
+    store.setTransformationRule(mapping.id, {
+      expression: 'afgerond = true ? "dicht" : afgerond = false ? "open" : null',
+      label: 'Vertaling',
+      source: 'manual',
+      resolvesMismatch: 'enum',
+    })
+    await wrapper.vm.$nextTick()
+    expect(has(wrapper, 'mismatch-solve-default')).toBe(true)
+  })
+
+  it('does not ask for the target notation when the schema says it', async () => {
+    const { wrapper, store } = mountPanel('src-compatible', 'tgt-moment')
+    await click(wrapper, 'mismatch-solve-cast')
+    expect(has(wrapper, 'cast-target-notation')).toBe(false)
+    await click(wrapper, 'save-button')
+    const { expression } = store.mappings[0]!.transformations[0]!
+    expect(await jsonata(expression).evaluate({ naam: '2026-04-03' })).toBe('2026-04-03T00:00:00Z')
+  })
+
+  it('sends the instruction to the AI and adds the rule only once it is accepted', async () => {
+    const expression = 'einddatum != null ? einddatum : $now("[Y0001]-[M01]-[D01]")'
+    const fetchSpy = stubAi({ expression, label: 'Vandaag als leeg', explanation: 'Vult aan.' })
+    const { wrapper, store } = mountPanel('src-date', 'tgt-date-req')
+
+    await wrapper.find('[data-testid="ai-instruction"]').setValue('Leeg? Dan vandaag.')
+    await click(wrapper, 'ai-suggestion-btn')
+    await flushPromises()
+
+    expect(fetchSpy.mock.calls[0]![1]!.body).toContain('Leeg? Dan vandaag.')
+    expect(store.mappings[0]!.transformations).toHaveLength(0)
+    expect(wrapper.find('[data-testid="ai-proposal"]').text()).toContain('Vandaag als leeg')
+
+    await click(wrapper, 'ai-expression-save-btn')
+    expect(store.mappings[0]!.transformations[0]).toMatchObject({
+      expression,
+      source: 'ai',
+      resolvesMismatch: 'default',
+      aiExplanation: 'Vult aan.',
+    })
+    expect(has(wrapper, 'ai-proposal')).toBe(false)
+    expect(wrapper.find('[data-testid="mismatch-status-default"]').text()).toBe('✓ Opgelost')
+  })
+
+  it('leaves the problem open when the user unticks that the AI rule solves it', async () => {
+    stubAi({ expression: '$string(einddatum)', label: 'x', explanation: '' })
+    const { wrapper, store } = mountPanel('src-date', 'tgt-date-req')
+    await click(wrapper, 'ai-suggestion-btn')
+    await flushPromises()
+    await wrapper.find('[data-testid="ai-expression-resolves-default"]').setValue(false)
+    await click(wrapper, 'ai-expression-save-btn')
+    expect(store.mappings[0]!.transformations).toHaveLength(1)
+    expect(wrapper.find('[data-testid="mismatch-status-default"]').text()).toBe('● Vereist')
+  })
+
+  it('shows an error when the AI request fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    const { wrapper } = mountPanel('src-date', 'tgt-date-req')
+    await click(wrapper, 'ai-suggestion-btn')
+    await flushPromises()
+    expect(has(wrapper, 'ai-error')).toBe(true)
+  })
+
+  it('needs an instruction before the AI can write a value without a source field', async () => {
+    const { wrapper } = mountDefaultValuePanel('tgt-date')
+    const button = wrapper.find('[data-testid="ai-suggestion-btn"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-testid="ai-instruction"]').setValue('de datum van vandaag')
+    expect(button.attributes('disabled')).toBeUndefined()
+  })
+
+  it('lets an own expression solve the open problems when the user says so', async () => {
+    const { wrapper } = mountPanel()
+    await wrapper.find('[data-testid="expression-input"]').setValue('$substring(bronveld, 0, 50)')
+    await wrapper.find('[data-testid="expression-resolves-truncate"]').setValue(true)
+    await click(wrapper, 'expression-save-btn')
+    expect(wrapper.find('[data-testid="mismatch-status-truncate"]').text()).toBe('✓ Opgelost')
+  })
+
+  it('edits a rule, refusing invalid JSONata', async () => {
+    const { wrapper, store, mapping } = mountPanel()
+    store.setTransformationRule(mapping.id, {
+      expression: '$uppercase(bronveld)',
+      label: 'Hoofdletters',
+      source: 'ai',
+      aiExplanation: 'Zet om in hoofdletters.',
+      resolvesMismatch: 'truncate',
+    })
+    await wrapper.vm.$nextTick()
+    const ruleId = store.mappings[0]!.transformations[0]!.id
+    await click(wrapper, `rule-edit-${ruleId}`)
+
+    expect(expanded(wrapper, 'add-expression-btn')).toBe('true')
+    const input = wrapper.find<HTMLTextAreaElement>('[data-testid="expression-input"]')
+    expect(input.element.value).toBe('$uppercase(bronveld)')
+    await input.setValue('$lowercase(')
+    expect(has(wrapper, 'expression-error')).toBe(true)
+    const save = wrapper.find('[data-testid="expression-save-btn"]')
+    expect(save.attributes('disabled')).toBeDefined()
+
+    await input.setValue('$lowercase(bronveld)')
+    await save.trigger('click')
+    const rule = store.mappings[0]!.transformations[0]!
+    expect(rule).toMatchObject({
+      expression: '$lowercase(bronveld)',
+      source: 'manual',
+      resolvesMismatch: 'truncate',
+    })
+    expect(rule.aiExplanation).toBeUndefined()
+  })
+
+  it('builds an automatic solution on top of an own expression', async () => {
+    const { wrapper, store, mapping } = mountPanel()
+    store.setTransformationRule(mapping.id, {
+      expression: '$uppercase(bronveld)',
+      label: '$uppercase(bronveld)',
+      source: 'manual',
+    })
+    await wrapper.vm.$nextTick()
+    await click(wrapper, 'mismatch-solve-truncate')
+    await click(wrapper, 'save-button')
+
+    const rules = store.mappings[0]!.transformations
+    expect(rules).toHaveLength(1)
+    expect(rules[0]!.label).toBe('Eigen expressie + Afkappen op 50 tekens')
+    const result = await jsonata(rules[0]!.expression).evaluate({ bronveld: 'a'.repeat(60) })
+    expect(result).toBe('A'.repeat(47) + '...')
+  })
+
+  it('replaces the current expression with the accepted AI rule and sends it along', async () => {
+    const fetchSpy = stubAi({ expression: '$trim(bronveld)', label: 'Nieuw', explanation: '' })
+    const { wrapper, store, mapping } = mountPanel()
+    store.setTransformationRule(mapping.id, {
+      expression: '$uppercase(bronveld)',
+      label: 'Oud',
+      source: 'ai',
+    })
+    await wrapper.vm.$nextTick()
+    await click(wrapper, 'ai-suggestion-btn')
+    await flushPromises()
+
+    expect(fetchSpy.mock.calls[0]![1]!.body).toContain('$uppercase(bronveld)')
+    const save = wrapper.find('[data-testid="ai-expression-save-btn"]')
+    expect(save.text()).toBe('Huidige regel vervangen')
+    await save.trigger('click')
+    expect(store.mappings[0]!.transformations.map((r) => r.label)).toEqual(['Nieuw'])
+  })
+
+  it('keeps the name of an alternative storage when an expression is set', () => {
+    const store = useMappings()
+    const mapping = store.createAlternativeStorageCoupling({ sourceFieldId: 'src-num' })!
+    store.setAlternativeStorage(mapping.id, 'bedrag', 'PDF')
+    store.setTransformationRule(mapping.id, { expression: '1', label: '1', source: 'manual' })
+    const types = store.mappings[0]!.transformations.map((r) => r.resolvesMismatch)
+    expect(types).toEqual(['missing-target', undefined])
+  })
+
+  it('says that the instruction is required only without a source field', () => {
+    const without = mountDefaultValuePanel().wrapper.text()
+    expect(without).toContain('Welke waarde moet het doelveld krijgen? (verplicht)')
+    const withSource = mountPanel('src-compatible', 'tgt-compatible').wrapper.text()
+    expect(withSource).toContain('Wat moet er met de waarde gebeuren? (mag leeg blijven)')
+  })
+
+  it('keeps a half-typed instruction when something else in the coupling changes', async () => {
+    const { wrapper, store, mapping } = mountPanel()
+    await wrapper.find('[data-testid="ai-instruction"]').setValue('half getypt')
+    store.toggleManualMismatchResolution(mapping.id, 'truncate')
+    await wrapper.vm.$nextTick()
+    const input = wrapper.find('[data-testid="ai-instruction"]').element as HTMLTextAreaElement
+    expect(input.value).toBe('half getypt')
   })
 })

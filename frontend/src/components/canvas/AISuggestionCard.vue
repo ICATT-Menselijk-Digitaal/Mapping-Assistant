@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import type { SchemaSpec } from '@/domain/schema'
 import FieldPath from './FieldPath.vue'
+import SpecBadge from './SpecBadge.vue'
 
 withDefaults(
   defineProps<{
     suggestionId: string
     sourceName: string
     targetName: string
+    // The API the target field is in; only given when several are loaded.
+    targetSpec?: SchemaSpec
     confidenceScore: number
     reasoning?: string
     interactive?: boolean
     traced?: boolean
   }>(),
-  { interactive: true, traced: false },
+  { targetSpec: undefined, interactive: true, traced: false },
 )
 
 const emit = defineEmits<{
@@ -48,9 +52,12 @@ function badge(score: number) {
           ><FieldPath :path="sourceName"
         /></span>
         <span class="text-slate-400 shrink-0">→</span>
-        <span class="text-[--color-destination] break-words hyphens-none"
-          ><FieldPath :path="targetName"
-        /></span>
+        <span class="min-w-0 flex flex-col items-start gap-0.5">
+          <span class="text-[--color-destination] break-words hyphens-none max-w-full"
+            ><FieldPath :path="targetName"
+          /></span>
+          <SpecBadge v-if="targetSpec" :spec="targetSpec" />
+        </span>
       </div>
       <span
         :class="[

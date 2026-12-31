@@ -211,12 +211,12 @@ describe('useMappings', () => {
   })
 
   // Scenario: Adding a rule appends it with a unique id
-  describe('addTransformationRule', () => {
+  describe('setTransformationRule', () => {
     it('appends a rule with a unique id', () => {
       const store = useMappings()
       const mapping = store.createMapping({ sourceFieldId: 'src-1', targetFieldId: 'tgt-1' })!
 
-      store.addTransformationRule(mapping.id, {
+      store.setTransformationRule(mapping.id, {
         expression: '$string($)',
         label: 'Naar tekst',
         source: 'manual',
@@ -226,29 +226,28 @@ describe('useMappings', () => {
       expect(store.mappings[0]!.transformations[0]!.id).toBeTruthy()
     })
 
-    it('appends multiple rules with distinct ids', () => {
+    it('replaces the expression a coupling already has', () => {
       const store = useMappings()
       const mapping = store.createMapping({ sourceFieldId: 'src-1', targetFieldId: 'tgt-1' })!
 
-      store.addTransformationRule(mapping.id, {
+      store.setTransformationRule(mapping.id, {
         expression: '$string($)',
         label: 'A',
         source: 'manual',
       })
-      store.addTransformationRule(mapping.id, {
+      store.setTransformationRule(mapping.id, {
         expression: '$trim($)',
         label: 'B',
         source: 'manual',
       })
 
-      const ids = store.mappings[0]!.transformations.map((r) => r.id)
-      expect(ids[0]).not.toBe(ids[1])
+      expect(store.mappings[0]!.transformations.map((r) => r.expression)).toEqual(['$trim($)'])
     })
 
     it('is a no-op for an unknown mappingId', () => {
       const store = useMappings()
       expect(() =>
-        store.addTransformationRule('unknown', { expression: '$', label: 'x', source: 'manual' }),
+        store.setTransformationRule('unknown', { expression: '$', label: 'x', source: 'manual' }),
       ).not.toThrow()
     })
   })
@@ -259,7 +258,7 @@ describe('useMappings', () => {
       const store = useMappings()
       const mapping = store.createMapping({ sourceFieldId: 'src-1', targetFieldId: 'tgt-1' })!
 
-      store.addTransformationRule(mapping.id, {
+      store.setTransformationRule(mapping.id, {
         expression: '$string($)',
         label: 'A',
         source: 'manual',
@@ -275,7 +274,7 @@ describe('useMappings', () => {
       const store = useMappings()
       const mapping = store.createMapping({ sourceFieldId: 'src-1', targetFieldId: 'tgt-1' })!
 
-      store.addTransformationRule(mapping.id, {
+      store.setTransformationRule(mapping.id, {
         expression: '$string($)',
         label: 'A',
         source: 'manual',
@@ -292,7 +291,7 @@ describe('useMappings', () => {
       const store = useMappings()
       const mapping = store.createMapping({ sourceFieldId: 'src-1', targetFieldId: 'tgt-1' })!
 
-      store.addTransformationRule(mapping.id, {
+      store.setTransformationRule(mapping.id, {
         expression: '$string($)',
         label: 'Oud label',
         source: 'manual',
@@ -311,7 +310,7 @@ describe('useMappings', () => {
       const store = useMappings()
       const mapping = store.createMapping({ sourceFieldId: 'src-1', targetFieldId: 'tgt-1' })!
 
-      store.addTransformationRule(mapping.id, { expression: '$', label: 'A', source: 'manual' })
+      store.setTransformationRule(mapping.id, { expression: '$', label: 'A', source: 'manual' })
       const originalId = store.mappings[0]!.transformations[0]!.id
 
       store.updateTransformationRule(mapping.id, originalId, { id: 'tampered-id' })

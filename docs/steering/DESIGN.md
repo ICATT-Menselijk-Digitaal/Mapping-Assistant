@@ -53,18 +53,25 @@ All components live under `frontend/src/components/canvas/`.
 |---|---|---|
 | Mapping canvas | `canvas/MappingCanvas.vue` | Hosts source column, target column, and SVG overlay side by side |
 | Source / target schema panel | `canvas/SourceSchemaPanel.vue` | Scrollable, filterable field tree; used for both sides |
+| Spec section | `canvas/SourceSchemaPanel.vue` | One collapsible section per loaded spec (one on the source side, any number on the target side), with a sticky header (name, mapped count, remove) and a left border in the spec's colour |
+| Spec badge | `canvas/SpecBadge.vue` | Names the target spec of a field, in its colour; on coupling rows and AI cards only with two or more specs |
+| Spec filter | `canvas/SpecFilter.vue` | Chips to show one or more target specs; hidden with fewer than two |
+| Target spec loader | `canvas/TargetSpecLoader.vue` | File / URL form for the first target spec and for "+ Schema" |
+| Remove spec dialog | `canvas/RemoveSpecConfirmDialog.vue` | Confirms removing the source spec or a target spec, with the number of couplings that go with it |
 | Schema column header | `canvas/SchemaColumnHeader.vue` | Title bar above a schema panel; accepts `side="source"` or `side="target"` |
 | Connection lines | `canvas/ConnectionLines.vue` | Absolutely positioned `<svg>` rendering bezier curves between `[data-field-id]` elements; `aria-hidden="true"` |
 | Mapping overview | `canvas/MappingOverview.vue` | Right sidebar; tabs between mapping list and AI suggestions |
-| Coupling detail panel | `canvas/CouplingDetailPanel.vue` | Shown in right sidebar when a mapping is selected; contains transformation rules and mismatch cards |
-| Transformation rule list | `canvas/TransformationRuleList.vue` | Inline list of rules for a selected coupling |
+| Coupling detail panel | `canvas/CouplingDetailPanel.vue` | Shown in right sidebar when a mapping is selected; shows one status block, then the solving steps in the preferred order (detected problems, AI, own JSONata), the resulting transformation rule and the comment. Colour is reserved for the source / target accents, status (green / amber / red) and blue for steps and primary actions |
+| Solve step | `canvas/SolveStep.vue` | One numbered, optionally collapsible step in the coupling detail |
+| AI rule step | `canvas/AiRuleStep.vue` | Instruction in plain language, then a proposal the user edits, accepts or discards |
+| Expression editor | `canvas/ExpressionEditor.vue` | JSONata input with live validation; used for writing or editing the coupling's expression and for AI proposals |
+| Transformation rule list | `canvas/TransformationRuleList.vue` | The coupling's one expression; on older couplings with several, lets the user pick one |
 | Mismatch card | `canvas/MismatchCard.vue` | Flags type or format mismatches on a mapping; toggleable |
 | AI suggestion panel | `canvas/AISuggestionPanel.vue` | List of AI suggestions in the overview tab |
 | AI suggestion card | `canvas/AISuggestionCard.vue` | Single suggestion with confidence score and confirm / reject actions |
-| Cast confirm dialog | `canvas/CastConfirmDialog.vue` | Modal for confirming a type cast transformation |
-| Date format dialog | `canvas/DateFormatDialog.vue` | Modal for configuring date format transformations |
-| Default value dialog | `canvas/DefaultValueDialog.vue` | Modal for setting a default value transformation |
-| Truncation dialog | `canvas/TruncationDialog.vue` | Modal for configuring string truncation |
+| Cast dialog | `canvas/CastConfirmDialog.vue` | Inline in the mismatch card; asks only what the type pair needs (e.g. which texts mean yes) |
+| Default value dialog | `canvas/DefaultValueDialog.vue` | Inline in the mismatch card; a default typed to the target field, with or without a source field |
+| Truncation dialog | `canvas/TruncationDialog.vue` | Inline in the mismatch card; configures string truncation |
 | Import / Export actions | `ImportButton.vue`, `ExportButton.vue` | Fixed bottom-right floating action buttons |
 
 ## Layout Structure
@@ -103,8 +110,9 @@ No automated a11y test suite exists. Current approach is manual `aria-*` usage:
 - `aria-hidden="true"` — SVG overlay (`ConnectionLines.vue`) and decorative icon SVGs
 - `aria-label` — search inputs, icon-only buttons (clear, close, delete)
 - `aria-selected` — `FieldNode.vue` for field selection state
-- `aria-pressed` — `MismatchCard.vue` toggle button
-- `role="alert"` — import error toasts
+- `aria-pressed` — `MismatchCard.vue` "Markeer als (on)opgelost" button, `SpecFilter.vue` chips
+- `aria-expanded` — `SolveStep.vue` toggles
+- `role="alert"` — import error toasts, inline validation and AI errors
 - `role="status"` — import warning toasts and validation badges
 - `role="group"` — filter button group in `SourceSchemaPanel.vue`
 - `focus-visible:ring-2` — `ExportButton.vue` and `ImportButton.vue`
@@ -127,8 +135,8 @@ The orientation sketch (`docs/design/orientation-design.png`) shows the intended
 ![Orientation sketch](../design/orientation-design.png)
 
 What the sketch shows:
-- **Left panel** — source schema (e-Suite) as an expandable field tree; each field shows name, data type (str/num/obj/arr/date/enum) and a REQ badge for required fields
-- **Centre panel** — target schema (OpenZaak) with the same layout; connection lines run from source field to target field
+- **Left panel** — source schema (e-Suite) as an expandable field tree; each field shows name, data type (str/num/obj/arr/date/datetime/enum) and a REQ badge for required fields
+- **Centre panel** — target schema (OpenZaak) with the same layout; connection lines run from source field to target field. Not in the sketch: several target specs can be loaded, each in its own coloured section
 - **Right panel** — mapping overview with active couplings, status (OK / Warning), transformation rules, and an "Unmapped Required Fields" section
 - **Top bar** — Export, Clear, and Auto-Map actions
 <!-- MANUAL ADDITIONS END -->

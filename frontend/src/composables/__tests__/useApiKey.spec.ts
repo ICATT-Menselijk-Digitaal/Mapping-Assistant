@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { useApiKey, validateKey, resetApiKeyState } from '../useApiKey'
+import { useApiKey, validateKey, resetApiKeyState, syncEnvKey } from '../useApiKey'
 
 beforeEach(() => {
   resetApiKeyState()
@@ -25,6 +25,17 @@ describe('useApiKey', () => {
 
     expect(key).toBe('env-key-123')
     expect(isPromptVisible.value).toBe(false)
+  })
+
+  it('ignores the env var key in a production build and asks the user instead', async () => {
+    vi.stubEnv('VITE_OPENROUTER_API_KEY', 'env-key-123')
+    vi.stubEnv('DEV', false)
+    const { getKey, provideKey, isPromptVisible } = useApiKey()
+
+    const pending = getKey()
+    expect(isPromptVisible.value).toBe(true)
+    provideKey('user-key')
+    expect(await pending).toBe('user-key')
   })
 
   // Scenario: Trial Visitor triggers mapping/transformation suggestion without a key
@@ -197,5 +208,23 @@ describe('localStorage persistence', () => {
     const { cancel } = useApiKey()
     cancel()
     await keyPromise
+  })
+
+  it('follows a key that another window entered or removed', () => {
+    syncEnvKey()
+    const { hasKey, provideKey } = useApiKey()
+    const changeInOtherWindow = () =>
+      window.dispatchEvent(new StorageEvent('storage', { key: 'ma_openrouter_api_key' }))
+
+    expect(hasKey.value).toBe(false)
+    localStorage.setItem('ma_openrouter_api_key', 'from-panel')
+    changeInOtherWindow()
+    expect(hasKey.value).toBe(true)
+
+    // A key typed in this window is also kept in memory; that copy has to go too.
+    provideKey('typed-here')
+    localStorage.removeItem('ma_openrouter_api_key')
+    changeInOtherWindow()
+    expect(hasKey.value).toBe(false)
   })
 })

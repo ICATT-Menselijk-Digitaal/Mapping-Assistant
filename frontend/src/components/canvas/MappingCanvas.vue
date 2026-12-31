@@ -10,15 +10,20 @@ import AlternativeStorageConfirmDialog from './AlternativeStorageConfirmDialog.v
 import ReplaceCouplingConfirmDialog from './ReplaceCouplingConfirmDialog.vue'
 import { useMappings } from '@/composables/useMappings'
 import { useAISuggestions } from '@/composables/useAISuggestions'
-import { alternativeStorageName } from '@/domain/mappingOps'
+import type { MappingSide } from '@/domain/coupling'
+import {
+  alternativeStorageName,
+  removeMappingsOfSource,
+  removeMappingsOfSpec,
+} from '@/domain/mappingOps'
+import RemoveSpecConfirmDialog from './RemoveSpecConfirmDialog.vue'
+import TargetSpecLoader from './TargetSpecLoader.vue'
 
 const props = defineProps<{
   sourceSchema: Schema
   targetSchema: Schema
   sourceLabel?: string
   targetLabel?: string
-  sourceEligibleSchemaNames?: string[] | null
-  targetEligibleSchemaNames?: string[] | null
 }>()
 
 const emit = defineEmits<{
@@ -26,8 +31,10 @@ const emit = defineEmits<{
   FieldMappingRemoved: [payload: { sourceFieldId: string; targetFieldId: string }]
   SourceFileSelected: [file: File]
   SourceUrlEntered: [url: string]
+  SourceRemoved: []
   TargetFileSelected: [file: File]
   TargetUrlEntered: [url: string]
+  TargetSpecRemoved: [specId: string]
 }>()
 
 const mappingsStore = useMappings()
@@ -299,27 +306,63 @@ function onSourceFileChange(event: Event) {
   if (file) emit('SourceFileSelected', file)
 }
 
-// TODO(production): remove temporary default link
-const sourceUrlInput = ref(
-  'https://raw.githubusercontent.com/NL-AMS-LOCGOV/esuite-data-extractie/refs/heads/main/openapi-spec/OpenAPI.yaml',
-)
+// Prefilled URLs are for local development only (.env.development). The DEV
+// check keeps them out of production builds.
+const defaultSourceUrl: string = import.meta.env.DEV
+  ? (import.meta.env.VITE_DEFAULT_SOURCE_URL ?? '')
+  : ''
+const defaultTargetUrl: string = import.meta.env.DEV
+  ? (import.meta.env.VITE_DEFAULT_TARGET_URL ?? '')
+  : ''
+
+const sourceUrlInput = ref(defaultSourceUrl)
 
 function onSourceUrlSubmit() {
   const url = sourceUrlInput.value.trim()
   if (url) emit('SourceUrlEntered', url)
 }
 
-function onTargetFileChange(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0]
-  if (file) emit('TargetFileSelected', file)
-}
+// Several target specs can be loaded next to each other. The form to add one
+// closes once the spec is there; after a failed load it stays open.
+const isAddingSpec = ref(false)
+watch(
+  () => props.targetSchema.specs,
+  (next, previous) => {
+    if (next.length !== previous.length) isAddingSpec.value = false
+  },
+)
+// The form pushes the field rows down, so the lines have to move along.
+watch(isAddingSpec, () => window.dispatchEvent(new Event('schema-panel-toggle')), {
+  flush: 'post',
+})
 
-// TODO(production): remove temporary default link
-const targetUrlInput = ref('https://openzaak.dev.kiss-demo.nl/zaken/api/v1/openapi.json')
+const pendingRemove = ref<{ side: MappingSide; specId: string } | null>(null)
+const pendingRemoveSpec = computed(() => {
+  const pending = pendingRemove.value
+  if (!pending) return null
+  const { specs } = pending.side === 'source' ? props.sourceSchema : props.targetSchema
+  return specs.find((s) => s.id === pending.specId) ?? null
+})
+const pendingRemoveCouplingCount = computed(() => {
+  const pending = pendingRemove.value
+  if (!pending) return 0
+  const all = mappingsStore.mappings
+  const kept =
+    pending.side === 'source'
+      ? removeMappingsOfSource(all)
+      : removeMappingsOfSpec(all, pending.specId)
+  return all.length - kept.length
+})
 
-function onTargetUrlSubmit() {
-  const url = targetUrlInput.value.trim()
-  if (url) emit('TargetUrlEntered', url)
+function confirmRemoveSpec() {
+  const pending = pendingRemove.value
+  pendingRemove.value = null
+  if (pending?.side === 'target') emit('TargetSpecRemoved', pending.specId)
+  if (pending?.side === 'source') {
+    // A field picked to start a coupling is gone with its schema.
+    selectedSourceId.value = null
+    emit('SourceRemoved')
+  }
 }
 </script>
 
@@ -339,23 +382,9 @@ function onTargetUrlSubmit() {
           :counter="sourceCounter"
         />
 
-        <!-- No eligible schemas after spec load -->
-        <div
-          v-if="
-            sourceEligibleSchemaNames !== null &&
-            sourceEligibleSchemaNames !== undefined &&
-            sourceEligibleSchemaNames.length === 0
-          "
-          class="flex-1 flex items-center justify-center p-6 text-sm text-slate-400 text-center"
-          data-testid="source-no-schemas"
-        >
-          Geen bronschema's gevonden voor leesoperaties (GET). Controleer of de specificatie
-          GET-operaties bevat.
-        </div>
-
         <!-- Upload UI when no source schema loaded -->
         <div
-          v-else-if="sourceSchema.all().length === 0 && !sourceEligibleSchemaNames?.length"
+          v-if="sourceSchema.specs.length === 0 && sourceSchema.all().length === 0"
           class="flex-1 flex flex-col items-center justify-center gap-4 p-6 text-center"
           data-testid="source-upload"
         >
@@ -400,13 +429,13 @@ function onTargetUrlSubmit() {
         <SourceSchemaPanel
           v-else
           ref="sourcePanelRef"
-          class="flex-1 overflow-y-auto"
-          data-scroll-container
+          class="flex-1"
           :schema="sourceSchema"
           side="source"
           :selected-field-id="selectedSourceId"
           @field-click="onSourceFieldClick"
           @field-dblclick="onSourceFieldDoubleClick"
+          @remove-spec="pendingRemove = { side: 'source', specId: $event }"
         />
       </div>
 
@@ -420,73 +449,57 @@ function onTargetUrlSubmit() {
           v-if="targetLabel"
           :data="{ label: targetLabel, side: 'target' }"
           :counter="targetCounter"
-        />
-
-        <!-- No eligible schemas after spec load -->
-        <div
-          v-if="
-            targetEligibleSchemaNames !== null &&
-            targetEligibleSchemaNames !== undefined &&
-            targetEligibleSchemaNames.length === 0
-          "
-          class="flex-1 flex items-center justify-center p-6 text-sm text-slate-400 text-center"
-          data-testid="target-no-schemas"
         >
-          Geen doelschema's gevonden voor schrijfoperaties (POST). Controleer of de specificatie
-          POST-operaties bevat.
+          <template v-if="targetSchema.specs.length > 0" #actions>
+            <button
+              type="button"
+              class="shrink-0 px-2 py-1 text-xs rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+              :aria-expanded="isAddingSpec"
+              title="Laad nog een doelschema (OpenAPI YAML of JSON)"
+              data-testid="target-add-spec"
+              @click="isAddingSpec = !isAddingSpec"
+            >
+              {{ isAddingSpec ? 'Annuleren' : '+ Schema' }}
+            </button>
+          </template>
+        </SchemaColumnHeader>
+
+        <!-- Add another target spec -->
+        <div
+          v-if="isAddingSpec && targetSchema.specs.length > 0"
+          class="shrink-0 flex flex-col items-center gap-2 p-3 border-b border-slate-200 bg-slate-50"
+          data-testid="target-add-form"
+        >
+          <TargetSpecLoader
+            @file="emit('TargetFileSelected', $event)"
+            @url="emit('TargetUrlEntered', $event)"
+          />
         </div>
 
         <!-- Upload UI when no target schema loaded -->
         <div
-          v-else-if="targetSchema.all().length === 0 && !targetEligibleSchemaNames?.length"
+          v-if="targetSchema.specs.length === 0 && targetSchema.all().length === 0"
           class="flex-1 flex flex-col items-center justify-center gap-4 p-6 text-center"
           data-testid="target-upload"
         >
           <p class="text-sm text-slate-400">Laad een doelschema (OpenAPI YAML of JSON)</p>
-
-          <label
-            class="cursor-pointer px-3 py-1.5 text-sm rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
-          >
-            Bestand kiezen
-            <input
-              type="file"
-              accept=".yaml,.yml,.json"
-              class="sr-only"
-              data-testid="target-file-input"
-              @change="onTargetFileChange"
-            />
-          </label>
-
-          <span class="text-xs text-slate-300">of</span>
-
-          <form class="flex gap-2 w-full max-w-xs" @submit.prevent="onTargetUrlSubmit">
-            <input
-              v-model="targetUrlInput"
-              type="url"
-              placeholder="https://api.example.com/openapi.json"
-              class="flex-1 min-w-0 text-xs border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-emerald-400"
-              data-testid="target-url-input"
-            />
-            <button
-              type="submit"
-              class="shrink-0 px-2 py-1.5 text-xs rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
-              data-testid="target-url-submit"
-            >
-              Laden
-            </button>
-          </form>
+          <TargetSpecLoader
+            :default-url="defaultTargetUrl"
+            @file="emit('TargetFileSelected', $event)"
+            @url="emit('TargetUrlEntered', $event)"
+          />
         </div>
 
         <!-- Field tree -->
         <SourceSchemaPanel
           v-else
           ref="targetPanelRef"
-          class="flex-1 overflow-y-auto"
-          data-scroll-container
+          class="flex-1"
           :schema="targetSchema"
           side="target"
           @field-click="onTargetFieldClick"
           @field-dblclick="onTargetFieldDoubleClick"
+          @remove-spec="pendingRemove = { side: 'target', specId: $event }"
         />
       </div>
 
@@ -505,6 +518,23 @@ function onTargetUrlSubmit() {
           :field="pendingDefaultValueField"
           @close="cancelDefaultValueCoupling"
           @confirm="confirmDefaultValueCoupling"
+        />
+      </div>
+    </div>
+
+    <!-- Spec removal confirmation -->
+    <div
+      v-if="pendingRemove && pendingRemoveSpec"
+      class="fixed inset-0 flex items-center justify-center bg-black/20 z-50"
+      data-testid="remove-spec-confirm-overlay"
+    >
+      <div class="bg-white rounded-lg shadow-lg max-w-sm w-full mx-4">
+        <RemoveSpecConfirmDialog
+          :side="pendingRemove.side"
+          :spec-name="pendingRemoveSpec.name"
+          :coupling-count="pendingRemoveCouplingCount"
+          @close="pendingRemove = null"
+          @confirm="confirmRemoveSpec"
         />
       </div>
     </div>

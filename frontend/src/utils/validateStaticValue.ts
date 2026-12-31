@@ -1,4 +1,4 @@
-import type { SchemaField } from '@/types/schema'
+import type { DateNotation, SchemaField } from '@/types/schema'
 import type { StaticValueDataType } from '@/types/mapping'
 
 export interface StaticValueValidationResult {
@@ -6,6 +6,10 @@ export interface StaticValueValidationResult {
   error: string | null
 }
 
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+// OpenAPI's `date-time` (RFC 3339) requires both a time and a time zone.
+const DATE_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
+// For a field whose notation is unknown.
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/
 
 // JSONata number literals follow JSON's number grammar — stricter than
@@ -38,7 +42,7 @@ export function supportsStaticValue(
 export function validateStaticValue(
   value: string,
   dataType: StaticValueDataType,
-  constraints: { maxLength?: number } = {},
+  constraints: { maxLength?: number; dateNotation?: DateNotation } = {},
 ): StaticValueValidationResult {
   const trimmed = value.trim()
   if (trimmed === '') {
@@ -69,8 +73,22 @@ export function validateStaticValue(
       }
       return { valid: true, error: null }
     case 'date': {
-      if (!ISO_DATE_PATTERN.test(trimmed)) {
-        return { valid: false, error: 'Voer een geldige datum in (notatie: JJJJ-MM-DD)' }
+      if (constraints.dateNotation === 'date-time') {
+        if (!DATE_TIME_PATTERN.test(trimmed)) {
+          return {
+            valid: false,
+            error: 'Voer een datum met tijd en tijdzone in, bijvoorbeeld 2026-12-29T09:30:00Z',
+          }
+        }
+        // The date itself is checked below; this catches a time like 25:00.
+        if (Number.isNaN(Date.parse(`2000-01-01${trimmed.slice(10)}`))) {
+          return { valid: false, error: 'Deze tijd bestaat niet' }
+        }
+      } else {
+        const pattern = constraints.dateNotation === 'date' ? DATE_PATTERN : ISO_DATE_PATTERN
+        if (!pattern.test(trimmed)) {
+          return { valid: false, error: 'Voer een geldige datum in (notatie: JJJJ-MM-DD)' }
+        }
       }
       // `Date.parse`/`new Date(string)` silently roll an impossible calendar
       // date over into the next valid one (e.g. "2026-02-30" becomes 2 March)

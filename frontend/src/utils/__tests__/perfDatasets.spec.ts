@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { setActivePinia, createPinia } from 'pinia'
 import { useImport } from '@/composables/useImport'
 import { useMappings } from '@/composables/useMappings'
-import { useSchemaSide } from '@/composables/useSchemaSide'
+import { useSourceSchema } from '@/composables/useSourceSchema'
+import { useTargetSpecs } from '@/composables/useTargetSpecs'
 import type { Schema } from '@/domain/schema'
 
 // The large coupling sets in frontend/test-data/perf/ are the reference data
@@ -37,8 +38,8 @@ describe('performance test datasets', () => {
 
   // Scenario: The large test coupling sets can be imported without a network connection
   it('imports the generated coupling set offline with at least 200 fields per side', async () => {
-    const source = useSchemaSide('source')
-    const target = useSchemaSide('target')
+    const source = useSourceSchema()
+    const target = useTargetSpecs()
     const { importMappingSet, error } = useImport()
 
     const payload = await importMappingSet(
@@ -50,15 +51,15 @@ describe('performance test datasets', () => {
     expect(error.value).toBeNull()
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(leafCount(source.schema.value)).toBeGreaterThanOrEqual(200)
-    expect(leafCount(target.schema.value)).toBeGreaterThanOrEqual(200)
+    expect(leafCount(target.displayedSchema.value)).toBeGreaterThanOrEqual(200)
     expect(useMappings().mappings).toHaveLength(payload!.fieldMappings.length)
     expect(payload!.fieldMappings.length).toBeGreaterThanOrEqual(200)
   })
 
   // Edge case: a field with many connections
   it('contains a source field coupled to many target fields', async () => {
-    const source = useSchemaSide('source')
-    const target = useSchemaSide('target')
+    const source = useSourceSchema()
+    const target = useTargetSpecs()
     await useImport().importMappingSet(datasetFile('generated.koppelingsset.json'), source, target)
 
     const perSource = new Map<string, number>()
@@ -70,8 +71,8 @@ describe('performance test datasets', () => {
 
   // Scenario: The large test coupling sets can be imported without a network connection
   it('imports the real DET → OpenZaak coupling set offline with its couplings', async () => {
-    const source = useSchemaSide('source')
-    const target = useSchemaSide('target')
+    const source = useSourceSchema()
+    const target = useTargetSpecs()
     const { importMappingSet, error } = useImport()
 
     const payload = await importMappingSet(
@@ -83,9 +84,9 @@ describe('performance test datasets', () => {
     expect(error.value).toBeNull()
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(source.schema.value.name).toBe('e-Suite Data Extractie Tool (DET)')
-    expect(target.schema.value.name).toBe('Zaken API')
+    expect(target.displayedSchema.value.name).toBe('Zaken API')
     expect(leafCount(source.schema.value)).toBeGreaterThanOrEqual(200)
-    expect(leafCount(target.schema.value)).toBeGreaterThanOrEqual(200)
+    expect(leafCount(target.displayedSchema.value)).toBeGreaterThanOrEqual(200)
     expect(useMappings().mappings).toHaveLength(payload!.fieldMappings.length)
     expect(payload!.fieldMappings.length).toBeGreaterThanOrEqual(200)
   })

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   analyze,
+  canSolveAutomatically,
   isMismatchResolved,
   isResolved,
   ALTERNATIVE_STORAGE_REQUIRED_ANALYSIS,
@@ -80,22 +81,20 @@ describe('analyze — status', () => {
     )
   })
 
-  it('returns incompatible for object → string', () => {
-    expect(analyze(field({ dataType: 'object' }), field({ dataType: 'string' })).status).toBe(
-      'incompatible',
-    )
-  })
-
-  it('returns incompatible for array → number', () => {
-    expect(analyze(field({ dataType: 'array' }), field({ dataType: 'number' })).status).toBe(
-      'incompatible',
-    )
-  })
-
-  it('returns incompatible for boolean → date', () => {
-    expect(analyze(field({ dataType: 'boolean' }), field({ dataType: 'date' })).status).toBe(
-      'incompatible',
-    )
+  it.each<[SchemaField['dataType'], SchemaField['dataType']]>([
+    ['object', 'string'],
+    ['array', 'number'],
+    ['boolean', 'date'],
+    ['string', 'array'],
+    ['array', 'object'],
+  ])('asks for a type conversion for %s → %s, solvable by an expression', (from, to) => {
+    const analysis = analyze(field({ dataType: from }), field({ dataType: to }))
+    expect(analysis).toEqual({ status: 'constrained', mismatches: ['cast'] })
+    expect(
+      canSolveAutomatically('cast', field({ dataType: from }), field({ dataType: to }), mapping()),
+    ).toBe(false)
+    expect(isResolved(analysis, mapping())).toBe(false)
+    expect(isResolved(analysis, mapping([rule({ resolvesMismatch: 'cast' })]))).toBe(true)
   })
 
   it('returns compatible for date → date (both are ISO by construction)', () => {
@@ -151,7 +150,37 @@ describe('analyze — mismatches', () => {
     expect(analyze(src, tgt).mismatches).not.toContain('cast')
   })
 
-  it('does not raise a date-format mismatch for date → date', () => {
+  it.each<[string, Partial<SchemaField>, Partial<SchemaField>, MismatchType[]]>([
+    ['boolean → fixed texts', { dataType: 'boolean' }, {}, ['enum']],
+    ['number → fixed texts', { dataType: 'number' }, {}, ['enum']],
+    ['date → fixed texts', { dataType: 'date' }, {}, ['enum']],
+    ['free text → fixed texts', {}, {}, ['enum']],
+    ['free text → fixed texts with a maxLength', {}, { maxLength: 5 }, ['enum']],
+    ['other fixed texts', { enumValues: ['open', 'O'] }, {}, ['enum']],
+    ['fixed texts the target all accepts', { enumValues: ['open'] }, {}, []],
+    ['an optional source', { dataType: 'boolean' }, { required: true }, ['enum', 'default']],
+    [
+      'boolean → "true"/"false"',
+      { dataType: 'boolean' },
+      { enumValues: ['true', 'false'] },
+      ['cast'],
+    ],
+    ['a boolean target', {}, { dataType: 'boolean', enumValues: ['true', 'false'] }, ['cast']],
+  ])('target with fixed values, from %s', (_, source, target, expected) => {
+    const tgt = field({ enumValues: ['open', 'dicht'], ...target })
+    expect(analyze(field(source), tgt).mismatches).toEqual(expected)
+  })
+
+  it('raises a date-format mismatch only when one date has a time and the other not', () => {
+    const date = field({ dataType: 'date', dateNotation: 'date' })
+    const dateTime = field({ dataType: 'date', dateNotation: 'date-time' })
+    expect(analyze(date, dateTime).mismatches).toEqual(['date-format'])
+    expect(analyze(dateTime, date).mismatches).toEqual(['date-format'])
+    expect(analyze(dateTime, dateTime).status).toBe('compatible')
+    expect(analyze(date, date).status).toBe('compatible')
+  })
+
+  it('does not raise a date-format mismatch when the notation is unknown', () => {
     // SchemaField carries no explicit format info; there's nothing to
     // detect. If format metadata is introduced later, reinstate the check
     // (and the corresponding mismatch card + DateFormatDialog will become
@@ -159,14 +188,6 @@ describe('analyze — mismatches', () => {
     const src = field({ dataType: 'date' })
     const tgt = field({ dataType: 'date' })
     expect(analyze(src, tgt).mismatches).not.toContain('date-format')
-  })
-
-  it('returns no mismatches for an incompatible pair', () => {
-    // Nothing the administrator can add resolves a fundamental type clash —
-    // status='incompatible' carries the outcome, mismatches stays empty.
-    expect(
-      analyze(field({ dataType: 'object' }), field({ dataType: 'string' })).mismatches,
-    ).toEqual([])
   })
 
   it('detects both truncate and default for optional long string → required short string', () => {
@@ -303,15 +324,6 @@ describe('isResolved', () => {
     const tgt = field({ dataType: 'string', maxLength: 50, required: true })
     const m = { ...mapping([]), manuallyResolvedMismatches: ['truncate' as MismatchType] }
     expect(isResolved(analyze(src, tgt), m)).toBe(false)
-  })
-
-  it('returns false for an incompatible pair regardless of rules', () => {
-    // Old isMappingComplete returned true here (mismatches was empty and
-    // .every returns true); the UI hid the bug by keying off validationStatus
-    // instead of isComplete. The new isResolved is honest.
-    const src = field({ dataType: 'object' })
-    const tgt = field({ dataType: 'string' })
-    expect(isResolved(analyze(src, tgt), mapping([]))).toBe(false)
   })
 
   // Scenario: The persistent default-value problem stays visible after being resolved

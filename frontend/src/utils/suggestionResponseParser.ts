@@ -1,6 +1,8 @@
 export interface ClaudeApiSuggestion {
   sourceField: string
   targetField: string
+  // Name of the API spec targetField is in, as given in the prompt.
+  targetApi?: string
   confidenceScore: number
   reasoning: string
 }

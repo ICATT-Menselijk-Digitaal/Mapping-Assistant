@@ -3,14 +3,15 @@ import { onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import MappingOverview from '@/components/canvas/MappingOverview.vue'
 import CouplingDetailPanel from '@/components/canvas/CouplingDetailPanel.vue'
-import { useSchemaSide } from '@/composables/useSchemaSide'
+import { useSourceSchema } from '@/composables/useSourceSchema'
+import { useTargetSpecs } from '@/composables/useTargetSpecs'
 import { useMappings } from '@/composables/useMappings'
 import { usePanelSync } from '@/composables/usePanelSync'
 import { usePanelDetach } from '@/composables/usePanelDetach'
-import { loadAll } from '@/api/resources'
+import { hasLoadError, loadAll } from '@/api/resources'
 
-const source = useSchemaSide('source')
-const target = useSchemaSide('target')
+const source = useSourceSchema()
+const target = useTargetSpecs()
 const mappingsStore = useMappings()
 const panelSync = usePanelSync()
 const panelDetach = usePanelDetach()
@@ -51,6 +52,14 @@ onUnmounted(() => {
       data-testid="main-window-closed-banner"
     >
       Het hoofdvenster is gesloten. Sluit dit venster om door te gaan.
+    </div>
+    <div
+      v-if="hasLoadError()"
+      class="shrink-0 bg-red-50 border-b border-red-200 text-red-700 text-sm px-4 py-2 text-center"
+      role="alert"
+      data-testid="storage-load-error-banner"
+    >
+      Je opgeslagen gegevens konden niet worden geladen. Wijzigingen worden nu niet bewaard.
     </div>
     <div class="flex-1 min-h-0 p-4">
       <CouplingDetailPanel

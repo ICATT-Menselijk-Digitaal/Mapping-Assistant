@@ -3,7 +3,8 @@ import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ExportButton from '../ExportButton.vue'
 import { useMappings } from '@/composables/useMappings'
-import { EMPTY_SCHEMA } from '@/domain/schema'
+import { buildSchema, EMPTY_SCHEMA } from '@/domain/schema'
+import { createTargetSpec } from '@/domain/targetSpecs'
 import type { Schema, SchemaField } from '@/domain/schema'
 
 vi.mock('@/utils/downloadHelper', () => ({ downloadAsJson: vi.fn<() => void>() }))
@@ -14,6 +15,7 @@ const mockDownload = vi.mocked(downloadAsJson)
 function makeSchema(name: string, fields: SchemaField[]): Schema {
   return {
     name,
+    specs: [],
     roots: fields,
     byId: (id) => fields.find((f) => f.id === id),
     has: (id) => fields.some((f) => f.id === id),
@@ -53,8 +55,8 @@ enableAutoUnmount(afterEach)
 const defaultProps = {
   sourceSchema: loadedSource,
   targetSchema: loadedTarget,
-  sourceUrl: null,
-  targetUrl: null,
+  sourceSpec: null,
+  targetSpecs: [createTargetSpec([], { schema: loadedTarget, rawSpec: null })],
 }
 
 describe('ExportButton', () => {
@@ -103,29 +105,24 @@ describe('ExportButton', () => {
     await wrapper.find('button').trigger('click')
 
     const [payload] = mockDownload.mock.calls[0]! as [
-      { sourceSchema: { name: string }; targetSchema: { name: string } },
+      { sourceSchema: { name: string }; targetSchemas: { name: string }[] },
       string,
     ]
     expect(payload.sourceSchema.name).toBe('Bron')
-    expect(payload.targetSchema.name).toBe('Doel')
+    expect(payload.targetSchemas[0]!.name).toBe('Doel')
   })
 
-  it('passes the schema source URLs through to the payload', async () => {
-    const wrapper = mount(ExportButton, {
-      props: {
-        ...defaultProps,
-        sourceUrl: 'https://example.com/src.json',
-        targetUrl: 'https://example.com/tgt.json',
-      },
-    })
+  it('puts the full OpenAPI specs in the payload', async () => {
+    const sourceSpec = { openapi: '3.0.0', info: { title: 'Bron' } }
+    const targetSpec = { openapi: '3.0.0', info: { title: 'Doel' } }
+    const targetSpecs = [createTargetSpec([], { schema: loadedTarget, rawSpec: targetSpec })]
+    const wrapper = mount(ExportButton, { props: { ...defaultProps, sourceSpec, targetSpecs } })
     await wrapper.find('button').trigger('click')
 
-    const [payload] = mockDownload.mock.calls[0]! as [
-      { sourceSchema: { sourceUrl: string | null }; targetSchema: { sourceUrl: string | null } },
-      string,
-    ]
-    expect(payload.sourceSchema.sourceUrl).toBe('https://example.com/src.json')
-    expect(payload.targetSchema.sourceUrl).toBe('https://example.com/tgt.json')
+    expect(mockDownload.mock.calls[0]![0]).toMatchObject({
+      sourceSchema: { openApiSpec: sourceSpec },
+      targetSchemas: [{ openApiSpec: targetSpec }],
+    })
   })
 
   // Scenario: The Technical Administrator sees which version was just exported
@@ -190,6 +187,46 @@ describe('ExportButton', () => {
       vi.advanceTimersByTime(1)
       await wrapper.vm.$nextTick()
       expect(toast()).toBeNull()
+    })
+  })
+
+  describe('incomplete target objects', () => {
+    const target = buildSchema('Doel', [
+      targetField,
+      { ...targetField, id: 'tgt-2', name: 'zaaktype', path: 'zaak.zaaktype' },
+    ])
+    const dialog = '[data-testid="incomplete-export-overlay"]'
+
+    async function clickExport() {
+      useMappings().createMapping({ sourceFieldId: 'src-1', targetFieldId: 'tgt-1' })
+      const wrapper = mount(ExportButton, { props: { ...defaultProps, targetSchema: target } })
+      await wrapper.find('button').trigger('click')
+      return wrapper
+    }
+
+    it('shows the missing required fields instead of exporting', async () => {
+      const wrapper = await clickExport()
+
+      expect(mockDownload).not.toHaveBeenCalled()
+      expect(wrapper.findAll('[data-testid="missing-field"]').map((f) => f.text())).toEqual([
+        'zaak.zaaktype',
+      ])
+    })
+
+    it('exports anyway when the user confirms', async () => {
+      const wrapper = await clickExport()
+      await wrapper.find('[data-testid="save-button"]').trigger('click')
+
+      expect(mockDownload).toHaveBeenCalledOnce()
+      expect(wrapper.find(dialog).exists()).toBe(false)
+    })
+
+    it('exports nothing when the user cancels', async () => {
+      const wrapper = await clickExport()
+      await wrapper.find('[data-testid="cancel-button"]').trigger('click')
+
+      expect(mockDownload).not.toHaveBeenCalled()
+      expect(wrapper.find(dialog).exists()).toBe(false)
     })
   })
 

@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deleteDB } from 'idb'
-import { _closeDB, getVersioned, isStorageAvailable, setVersioned } from '../localBackend'
+import {
+  _closeDB,
+  getVersioned,
+  isStorageAvailable,
+  requestPersistentStorage,
+  setVersioned,
+} from '../localBackend'
 
 beforeEach(async () => {
   _closeDB()
@@ -33,6 +39,48 @@ describe('getVersioned', () => {
     const result = await getVersioned<number[]>('k-legacy')
     expect(result.data).toEqual([9, 9])
     expect(result.rev).toBe('')
+  })
+})
+
+describe('getVersioned when storage is broken', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('rejects instead of pretending there is no data', async () => {
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        throw new Error('blocked')
+      },
+    })
+    await expect(getVersioned('k-any')).rejects.toThrow('blocked')
+  })
+})
+
+describe('requestPersistentStorage', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function stubStorage(persisted: boolean, granted: boolean) {
+    const persist = vi.fn<() => Promise<boolean>>().mockResolvedValue(granted)
+    vi.stubGlobal('navigator', {
+      storage: { persisted: () => Promise.resolve(persisted), persist },
+    })
+    return persist
+  }
+
+  it('asks the browser and returns its answer', async () => {
+    const persist = stubStorage(false, true)
+    expect(await requestPersistentStorage()).toBe(true)
+    expect(persist).toHaveBeenCalledOnce()
+  })
+
+  it('does not ask again when storage is already persistent', async () => {
+    const persist = stubStorage(true, true)
+    expect(await requestPersistentStorage()).toBe(true)
+    expect(persist).not.toHaveBeenCalled()
+  })
+
+  it('returns false when the browser does not support it', async () => {
+    vi.stubGlobal('navigator', {})
+    expect(await requestPersistentStorage()).toBe(false)
   })
 })
 

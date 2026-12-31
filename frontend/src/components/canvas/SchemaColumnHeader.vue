@@ -42,5 +42,6 @@ const props = defineProps<{
       {{ props.data.side === 'source' ? 'bronvelden' : 'doelvelden' }}
       gekoppeld
     </span>
+    <slot name="actions" />
   </div>
 </template>

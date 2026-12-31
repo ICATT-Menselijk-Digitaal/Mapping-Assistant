@@ -2,13 +2,15 @@
 import { ref, watch, onMounted, onUnmounted, nextTick, computed } from 'vue'
 import type { Schema } from '@/domain/schema'
 import type { MappingSide } from '@/domain/coupling'
+import { specOfField } from '@/domain/targetSpecs'
 import { useMappings } from '@/composables/useMappings'
 import { useAISuggestions } from '@/composables/useAISuggestions'
 import { storeToRefs } from 'pinia'
 
-// Bug #160: sourceSchema/targetSchema are optional and only used to react to
-// a schema finishing its (async) load — recalculate() itself still reads
-// field positions straight from the DOM by id, same as always.
+// Bug #160: sourceSchema/targetSchema are optional and used to react to a
+// schema finishing its (async) load, and to colour lines by target spec —
+// recalculate() itself still reads field positions straight from the DOM by
+// id, same as always.
 const props = defineProps<{
   sourceSchema?: Schema
   targetSchema?: Schema
@@ -37,6 +39,7 @@ interface DotCoords {
   key: string
   x: number
   y: number
+  color?: string
 }
 
 // Carries the mapping id too — unlike a plain collapsed-group dot, this dot
@@ -61,6 +64,25 @@ const svgRef = ref<SVGSVGElement | null>(null)
 function bezierPath(line: LineCoords): string {
   const dx = (line.x2 - line.x1) * 0.4
   return `M ${line.x1} ${line.y1} C ${line.x1 + dx} ${line.y1}, ${line.x2 - dx} ${line.y2}, ${line.x2} ${line.y2}`
+}
+
+const DEFAULT_COLOR = '#6366f1'
+const DEFAULT_FOCUS_COLOR = '#4f46e5'
+
+// With several target specs, a line has the colour of the spec it leads to.
+const specColors = computed(() => {
+  const colors = new Map<string, string>()
+  const schema = props.targetSchema
+  if (!schema || schema.specs.length < 2) return colors
+  for (const m of mappings.value) {
+    const color = specOfField(schema, m.targetFieldId)?.color
+    if (color) colors.set(m.id, color)
+  }
+  return colors
+})
+
+function colorOf(mappingId: string, focused: boolean): string {
+  return specColors.value.get(mappingId) ?? (focused ? DEFAULT_FOCUS_COLOR : DEFAULT_COLOR)
 }
 
 // A mapping is "focused" when it is selected, hovered directly, or one of
@@ -93,6 +115,7 @@ const linesWithMeta = computed(() => {
     return {
       ...line,
       focused,
+      color: colorOf(line.id, focused),
       dimmed: focusedIds.size > 0 && !focused,
       selected: line.id === selectedMappingId.value,
     }
@@ -103,7 +126,7 @@ const defaultValueDotsWithMeta = computed(() =>
   defaultValueDots.value.map((dot) => {
     const focused = focusedMappingIds.value.has(dot.id)
     const dimmed = focusedMappingIds.value.size > 0 && !focused
-    return { ...dot, focused, dimmed }
+    return { ...dot, focused, dimmed, color: colorOf(dot.id, focused) }
   }),
 )
 
@@ -150,6 +173,7 @@ interface ElementIndex {
   fields: Map<string, HTMLElement>
   anchorFields: Map<string, HTMLElement>
   anchorGroups: Map<string, HTMLElement>
+  anchorSpecs: Map<string, HTMLElement>
 }
 
 function indexBy(selector: string, keyOf: (el: HTMLElement) => string): Map<string, HTMLElement> {
@@ -168,6 +192,7 @@ function buildElementIndex(): ElementIndex {
     }),
     anchorFields: indexBy('[data-anchor-field]', (el) => el.dataset.anchorField!),
     anchorGroups: indexBy('[data-anchor-group]', (el) => el.dataset.anchorGroup!),
+    anchorSpecs: indexBy('[data-anchor-spec]', (el) => el.dataset.anchorSpec!),
   }
 }
 
@@ -211,6 +236,20 @@ function getFieldMidY(
         x: panelEdgeX(el, side, svgRect),
         y: anchorRect.top - svgRect.top + anchorRect.height / 2,
         anchorKey: groupKey,
+      }
+    }
+  }
+
+  // Fall back to the spec header anchor (whole target spec collapsed)
+  const specKey = el.closest<HTMLElement>('[data-spec-section]')?.dataset.specSection
+  const specEl = specKey ? index.anchorSpecs.get(specKey) : undefined
+  if (specKey && specEl) {
+    const anchorRect = specEl.getBoundingClientRect()
+    if (anchorRect.height > 0) {
+      return {
+        x: panelEdgeX(el, side, svgRect),
+        y: anchorRect.top - svgRect.top + anchorRect.height / 2,
+        anchorKey: `spec:${specKey}`,
       }
     }
   }
@@ -275,7 +314,12 @@ function recalculate() {
         dotsByKey.set(start.anchorKey, { key: start.anchorKey, x: start.x, y: start.y })
       }
       if (!dotsByKey.has(end.anchorKey)) {
-        dotsByKey.set(end.anchorKey, { key: end.anchorKey, x: end.x, y: end.y })
+        dotsByKey.set(end.anchorKey, {
+          key: end.anchorKey,
+          x: end.x,
+          y: end.y,
+          color: specColors.value.get(mapping.id),
+        })
       }
       continue
     }
@@ -355,7 +399,7 @@ onUnmounted(() => {
       <path
         :d="line.path"
         fill="none"
-        :stroke="line.focused ? '#4f46e5' : '#6366f1'"
+        :stroke="line.color"
         :stroke-width="line.focused ? 3 : 2"
         :stroke-opacity="line.focused ? 1 : line.dimmed ? 0.15 : 0.7"
         data-testid="connection-path"
@@ -366,14 +410,14 @@ onUnmounted(() => {
         :cx="line.x1"
         :cy="line.y1"
         r="4"
-        :fill="line.focused ? '#4f46e5' : '#6366f1'"
+        :fill="line.color"
         :fill-opacity="line.focused ? 1 : line.dimmed ? 0.15 : 0.7"
       />
       <circle
         :cx="line.x2"
         :cy="line.y2"
         r="4"
-        :fill="line.focused ? '#4f46e5' : '#6366f1'"
+        :fill="line.color"
         :fill-opacity="line.focused ? 1 : line.dimmed ? 0.15 : 0.7"
       />
     </g>
@@ -409,7 +453,7 @@ onUnmounted(() => {
       :cx="dot.x"
       :cy="dot.y"
       r="4"
-      fill="#6366f1"
+      :fill="dot.color ?? DEFAULT_COLOR"
       data-testid="collapsed-mapping-dot"
     />
 
@@ -435,7 +479,7 @@ onUnmounted(() => {
         :cx="dot.x"
         :cy="dot.y"
         r="4"
-        :fill="dot.focused ? '#4f46e5' : '#6366f1'"
+        :fill="dot.color"
         :fill-opacity="dot.focused ? 1 : dot.dimmed ? 0.15 : 0.7"
         data-testid="default-value-dot"
       />

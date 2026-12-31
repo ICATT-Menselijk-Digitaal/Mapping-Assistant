@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Schema } from '@/domain/schema'
+import type { TargetSpec } from '@/domain/targetSpecs'
+import { findIncompleteObjects, type IncompleteObject } from '@/domain/requiredFields'
 import { useExport } from '@/composables/useExport'
+import { useMappings } from '@/composables/useMappings'
 import { downloadAsJson } from '@/utils/downloadHelper'
 import type { ExportMetadata } from '@/utils/exportSerializer'
 import { parseAmsterdamTime } from '@/utils/amsterdamTime'
+import IncompleteExportDialog from './IncompleteExportDialog.vue'
 
 const props = defineProps<{
   sourceSchema: Schema
   targetSchema: Schema
-  sourceUrl: string | null
-  targetUrl: string | null
+  sourceSpec: unknown | null
+  targetSpecs: readonly TargetSpec[]
 }>()
 
 const { exportMappingSet } = useExport()
+const mappingsStore = useMappings()
 
 const canExport = computed(
   () => props.sourceSchema.all().length > 0 && props.targetSchema.all().length > 0,
@@ -51,10 +56,23 @@ onBeforeUnmount(() => {
   if (dismissTimer) clearTimeout(dismissTimer)
 })
 
+// Non-empty while the user is asked whether to export an incomplete set.
+const incompleteObjects = ref<IncompleteObject[]>([])
+
 function handleExport() {
+  incompleteObjects.value = findIncompleteObjects(props.targetSchema, mappingsStore.mappings)
+  if (incompleteObjects.value.length === 0) runExport()
+}
+
+function confirmIncompleteExport() {
+  incompleteObjects.value = []
+  runExport()
+}
+
+function runExport() {
   const payload = exportMappingSet(
-    { schema: props.sourceSchema, sourceUrl: props.sourceUrl },
-    { schema: props.targetSchema, sourceUrl: props.targetUrl },
+    { schema: props.sourceSchema, rawSpec: props.sourceSpec },
+    { schema: props.targetSchema, specs: props.targetSpecs },
   )
   const date = new Date().toISOString().slice(0, 10)
   downloadAsJson(payload, `koppelingsset-${date}.json`)
@@ -72,6 +90,20 @@ function handleExport() {
     >
       Exporteer koppelingsset
     </button>
+    <div
+      v-if="incompleteObjects.length > 0"
+      class="fixed inset-0 flex items-center justify-center bg-black/20 z-50"
+      data-testid="incomplete-export-overlay"
+    >
+      <div class="bg-white rounded-lg shadow-lg max-w-lg w-full mx-4">
+        <IncompleteExportDialog
+          :objects="incompleteObjects"
+          :show-spec="targetSchema.specs.length > 1"
+          @close="incompleteObjects = []"
+          @confirm="confirmIncompleteExport"
+        />
+      </div>
+    </div>
     <!-- Beside the button that triggered it; above it would cover the import button. -->
     <div
       v-if="confirmation"

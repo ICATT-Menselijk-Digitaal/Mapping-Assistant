@@ -5,35 +5,44 @@ import MappingOverview from '@/components/canvas/MappingOverview.vue'
 import CouplingDetailPanel from '@/components/canvas/CouplingDetailPanel.vue'
 import ExportButton from '@/components/ExportButton.vue'
 import ImportButton from '@/components/ImportButton.vue'
+import ConfirmImportDialog from '@/components/ConfirmImportDialog.vue'
 import ResizableSplit from '@/components/ResizableSplit.vue'
-import { loadAll } from '@/api/resources'
+import { hasLoadError, loadAll } from '@/api/resources'
 import { getRegistry } from '@/api/resource'
-import { isStorageAvailable, getStorageInfo, type StorageInfo } from '@/api/localBackend'
-import { useSchemaSide } from '@/composables/useSchemaSide'
+import {
+  isStorageAvailable,
+  getStorageInfo,
+  requestPersistentStorage,
+  type StorageInfo,
+} from '@/api/localBackend'
+import { useSourceSchema } from '@/composables/useSourceSchema'
+import { useTargetSpecs } from '@/composables/useTargetSpecs'
 import { useMappings } from '@/composables/useMappings'
 import { useImport } from '@/composables/useImport'
 import { usePanelWidth } from '@/composables/usePanelWidth'
 import { usePanelDetach } from '@/composables/usePanelDetach'
 import { usePanelSync, getMainWindowSessionId } from '@/composables/usePanelSync'
 
-const source = useSchemaSide('source')
-const target = useSchemaSide('target')
+const source = useSourceSchema()
+const target = useTargetSpecs()
 const {
   displayedSchema: sourceDisplayedSchema,
-  eligibleSchemaNames: sourceEligibleSchemaNames,
-  sourceUrl: sourceSchemaUrl,
+  rawSpec: sourceSpec,
   error: sourceError,
   loadFromFile: loadSourceFromFile,
   loadFromUrl: loadSourceFromUrl,
+  remove: removeSource,
 } = source
 const {
   displayedSchema: targetDisplayedSchema,
-  eligibleSchemaNames: targetEligibleSchemaNames,
-  sourceUrl: targetSchemaUrl,
+  specs: targetSpecs,
   error: targetError,
   loadFromFile: loadTargetFromFile,
   loadFromUrl: loadTargetFromUrl,
+  removeSpec: removeTargetSpec,
 } = target
+// Each spec's own name is on its section header in the panel.
+const targetLabel = computed(() => (targetSpecs.value.length > 1 ? "Doelschema's" : 'Doelschema'))
 const mappingsStore = useMappings()
 const {
   importMappingSet,
@@ -55,6 +64,7 @@ const STORAGE_WARN_THRESHOLD = 0.8
 const storageUnavailable = ref(false)
 const storageInfo = ref<StorageInfo | null>(null)
 const storageNearlyFull = computed(() => (storageInfo.value?.ratio ?? 0) >= STORAGE_WARN_THRESHOLD)
+const storageLoadError = computed(() => !storageUnavailable.value && hasLoadError())
 const storageWriteError = computed(() => getRegistry().some((r) => r.error.value))
 
 // Feature #154: ConnectionLines.vue already recalculates on this event
@@ -70,6 +80,8 @@ function formatBytes(bytes: number): string {
 }
 
 onMounted(async () => {
+  // Not awaited: some browsers ask the user for permission first.
+  void requestPersistentStorage()
   storageUnavailable.value = !(await isStorageAvailable())
   await loadAll()
   storageInfo.value = await getStorageInfo()
@@ -92,8 +104,34 @@ async function onTargetFileSelected(file: File) {
 async function onTargetUrlEntered(url: string) {
   await loadTargetFromUrl(url)
 }
+
+// Importing replaces the whole workspace, so ask first when there is any work
+// in it (including stored work that couldn't be read).
+const pendingImportFile = ref<File | null>(null)
+const hasWorkspaceData = computed(
+  () =>
+    mappingsStore.mappings.length > 0 ||
+    source.isLoaded.value ||
+    targetSpecs.value.length > 0 ||
+    hasLoadError(),
+)
+
 async function onImportFileSelected(file: File) {
+  if (hasWorkspaceData.value) {
+    pendingImportFile.value = file
+    return
+  }
   await importMappingSet(file, source, target)
+}
+
+async function confirmImport() {
+  const file = pendingImportFile.value
+  pendingImportFile.value = null
+  if (file) await importMappingSet(file, source, target)
+}
+
+function cancelImport() {
+  pendingImportFile.value = null
 }
 </script>
 
@@ -107,6 +145,16 @@ async function onImportFileSelected(file: File) {
     >
       Lokale opslag is niet beschikbaar. Wijzigingen worden niet bewaard na het sluiten van de
       browser.
+    </div>
+    <div
+      v-if="storageLoadError"
+      class="absolute top-4 left-1/2 -translate-x-1/2 z-50 bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-2 rounded-lg shadow"
+      role="alert"
+      data-testid="storage-load-error-banner"
+    >
+      Je opgeslagen gegevens konden niet worden geladen. Herlaad de pagina om het opnieuw te
+      proberen. Wijzigingen worden nu niet bewaard, zodat je opgeslagen gegevens niet worden
+      overschreven.
     </div>
     <div
       v-if="storageWriteError"
@@ -133,6 +181,21 @@ async function onImportFileSelected(file: File) {
       {{ sourceError || targetError }}
     </div>
 
+    <!-- Import confirmation: the import replaces the current work -->
+    <div
+      v-if="pendingImportFile"
+      class="fixed inset-0 flex items-center justify-center bg-black/20 z-50"
+      data-testid="import-confirm-overlay"
+    >
+      <div class="bg-white rounded-lg shadow-lg max-w-sm w-full mx-4">
+        <ConfirmImportDialog
+          :file-name="pendingImportFile.name"
+          @close="cancelImport"
+          @confirm="confirmImport"
+        />
+      </div>
+    </div>
+
     <!-- Both panels present -->
     <ResizableSplit
       v-if="!panelDetach.koppelingenPanelDetached"
@@ -150,14 +213,14 @@ async function onImportFileSelected(file: File) {
             <MappingCanvas
               :source-schema="sourceDisplayedSchema"
               :target-schema="targetDisplayedSchema"
-              :source-label="sourceDisplayedSchema.name || 'Bronschema'"
-              :target-label="targetDisplayedSchema.name || 'Doelschema'"
-              :source-eligible-schema-names="sourceEligibleSchemaNames"
-              :target-eligible-schema-names="targetEligibleSchemaNames"
+              source-label="Bronschema"
+              :target-label="targetLabel"
               @source-file-selected="onSourceFileSelected"
               @source-url-entered="onSourceUrlEntered"
+              @source-removed="removeSource"
               @target-file-selected="onTargetFileSelected"
               @target-url-entered="onTargetUrlEntered"
+              @target-spec-removed="removeTargetSpec"
             />
           </div>
         </div>
@@ -196,8 +259,8 @@ async function onImportFileSelected(file: File) {
             <ExportButton
               :source-schema="sourceDisplayedSchema"
               :target-schema="targetDisplayedSchema"
-              :source-url="sourceSchemaUrl"
-              :target-url="targetSchemaUrl"
+              :source-spec="sourceSpec"
+              :target-specs="targetSpecs"
             />
           </div>
         </div>
@@ -210,14 +273,14 @@ async function onImportFileSelected(file: File) {
         <MappingCanvas
           :source-schema="sourceDisplayedSchema"
           :target-schema="targetDisplayedSchema"
-          :source-label="sourceDisplayedSchema.name || 'Bronschema'"
-          :target-label="targetDisplayedSchema.name || 'Doelschema'"
-          :source-eligible-schema-names="sourceEligibleSchemaNames"
-          :target-eligible-schema-names="targetEligibleSchemaNames"
+          source-label="Bronschema"
+          :target-label="targetLabel"
           @source-file-selected="onSourceFileSelected"
           @source-url-entered="onSourceUrlEntered"
+          @source-removed="removeSource"
           @target-file-selected="onTargetFileSelected"
           @target-url-entered="onTargetUrlEntered"
+          @target-spec-removed="removeTargetSpec"
         />
       </div>
       <div class="shrink-0 flex flex-col items-end gap-2">
@@ -231,8 +294,8 @@ async function onImportFileSelected(file: File) {
         <ExportButton
           :source-schema="sourceDisplayedSchema"
           :target-schema="targetDisplayedSchema"
-          :source-url="sourceSchemaUrl"
-          :target-url="targetSchemaUrl"
+          :source-spec="sourceSpec"
+          :target-specs="targetSpecs"
         />
       </div>
     </div>

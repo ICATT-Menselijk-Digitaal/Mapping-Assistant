@@ -37,7 +37,15 @@ AI-assisted mapping/transformation suggestions call OpenRouter directly from the
 VITE_OPENROUTER_API_KEY=your-openrouter-key-here
 ```
 
+This key is only used by `npm run dev`. Production builds ignore it, because anything in a Vite build ends up in public JavaScript; there, each user enters their own key in the app.
+
 Get a key from [openrouter.ai/keys](https://openrouter.ai/keys). Without this file, the rest of the app works, but AI suggestion features will fail. Vite only reads `.env.local` on startup, so restart `npm run dev` after creating or editing it.
+
+`npm run dev` also prefills the source and target URL fields, using `VITE_DEFAULT_SOURCE_URL` and `VITE_DEFAULT_TARGET_URL` from the committed `.env.development`. To use other URLs, set them in `frontend/.env.development.local` (`.env.local` doesn't override them). In production builds the fields are empty.
+
+### Debug logging
+
+The app writes nothing to the browser console by default. Open it with `?debug=1` to log AI prompts and responses. In code, use `debugLog()` from `src/utils/debugLog.ts`; the linter rejects a direct `console.*` call.
 
 ### Compile and Hot-Reload for Development
 

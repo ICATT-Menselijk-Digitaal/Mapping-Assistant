@@ -1,8 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { buildSchema, EMPTY_SCHEMA, type SchemaFieldNode } from '@/domain/schema'
+import { buildSchema, type SchemaFieldNode } from '@/domain/schema'
+import { createTargetSpec } from '@/domain/targetSpecs'
 import { useSuggestionScope, leavesUnder } from '@/composables/useSuggestionScope'
-import { sourceSchemaResource, targetSchemaResource } from '@/api/resources'
+import { useSourceSchema } from '@/composables/useSourceSchema'
+import { useTargetSpecs } from '@/composables/useTargetSpecs'
+import { sourceSchemaResource, targetSpecsResource } from '@/api/resources'
+import { parseSpecContent } from '@/utils/schemaSnapshot'
 
 const nodes: SchemaFieldNode[] = [
   {
@@ -48,8 +52,8 @@ const SOURCE_KEY = 'ma_suggestion_scope_source_root_ids'
 const TARGET_KEY = 'ma_suggestion_scope_target_root_ids'
 
 function seedSchemas(sourceSchema = schema, targetSchema = schema): void {
-  sourceSchemaResource.write({ schema: sourceSchema, sourceUrl: null, rawSpec: null })
-  targetSchemaResource.write({ schema: targetSchema, sourceUrl: null, rawSpec: null })
+  sourceSchemaResource.write({ schema: sourceSchema, rawSpec: null })
+  targetSpecsResource.write([createTargetSpec([], { schema: targetSchema, rawSpec: null })])
 }
 
 describe('leavesUnder', () => {
@@ -87,7 +91,7 @@ describe('useSuggestionScope store', () => {
     const store = useSuggestionScope()
     store.toggle('source', 'root')
     expect(store.isSelected('source', 'root')).toBe(true)
-    expect(store.isSelected('target', 'root')).toBe(false)
+    expect(store.isSelected('target', 'test#/root')).toBe(false)
     store.toggle('source', 'root')
     expect(store.isSelected('source', 'root')).toBe(false)
   })
@@ -95,15 +99,15 @@ describe('useSuggestionScope store', () => {
   it('source and target selections are independent', () => {
     const store = useSuggestionScope()
     store.toggle('source', 'root')
-    store.toggle('target', 'root-2')
+    store.toggle('target', 'test#/root-2')
     expect([...store.selectedSourceRootIds]).toEqual(['root'])
-    expect([...store.selectedTargetRootIds]).toEqual(['root-2'])
+    expect([...store.selectedTargetRootIds]).toEqual(['test#/root-2'])
   })
 
   it('clear empties one side without touching the other', () => {
     const store = useSuggestionScope()
     store.toggle('source', 'root')
-    store.toggle('target', 'root-2')
+    store.toggle('target', 'test#/root-2')
     store.clear('source')
     expect(store.hasSourceSelection).toBe(false)
     expect(store.hasTargetSelection).toBe(true)
@@ -112,19 +116,19 @@ describe('useSuggestionScope store', () => {
   it('persists each side to its own localStorage key', () => {
     const store = useSuggestionScope()
     store.toggle('source', 'root')
-    store.toggle('target', 'root-2')
+    store.toggle('target', 'test#/root-2')
     expect(JSON.parse(localStorage.getItem(SOURCE_KEY)!)).toEqual(['root'])
-    expect(JSON.parse(localStorage.getItem(TARGET_KEY)!)).toEqual(['root-2'])
+    expect(JSON.parse(localStorage.getItem(TARGET_KEY)!)).toEqual(['test#/root-2'])
   })
 
   it('restores each side from its localStorage key on a fresh store', () => {
     localStorage.setItem(SOURCE_KEY, JSON.stringify(['root']))
-    localStorage.setItem(TARGET_KEY, JSON.stringify(['root-2']))
+    localStorage.setItem(TARGET_KEY, JSON.stringify(['test#/root-2']))
     setActivePinia(createPinia())
     seedSchemas()
     const store = useSuggestionScope()
     expect(store.isSelected('source', 'root')).toBe(true)
-    expect(store.isSelected('target', 'root-2')).toBe(true)
+    expect(store.isSelected('target', 'test#/root-2')).toBe(true)
   })
 
   it('auto-prunes stored ids that no longer match a schema root on init', () => {
@@ -143,7 +147,7 @@ describe('useSuggestionScope store', () => {
 
     // Replace the source schema with one that only has 'root-2' as a root.
     const partial = buildSchema('Partial', [nodes[1]!])
-    sourceSchemaResource.write({ schema: partial, sourceUrl: null, rawSpec: null })
+    sourceSchemaResource.write({ schema: partial, rawSpec: null })
 
     expect(store.isSelected('source', 'root')).toBe(false)
     expect(store.isSelected('source', 'root-2')).toBe(true)
@@ -151,10 +155,10 @@ describe('useSuggestionScope store', () => {
 
   it('auto-prunes target side independently from source', () => {
     const store = useSuggestionScope()
-    store.toggle('target', 'root')
-    store.toggle('target', 'root-2')
+    store.toggle('target', 'test#/root')
+    store.toggle('target', 'test#/root-2')
 
-    targetSchemaResource.write({ schema: EMPTY_SCHEMA, sourceUrl: null, rawSpec: null })
+    targetSpecsResource.write([])
 
     expect(store.hasTargetSelection).toBe(false)
     // Source selection is untouched.
@@ -170,8 +174,37 @@ describe('useSuggestionScope store', () => {
 
   it('scopedTargetLeaves reflects selected target roots against the target schema', () => {
     const store = useSuggestionScope()
-    store.toggle('target', 'root')
+    store.toggle('target', 'test#/root')
     const ids = store.scopedTargetLeaves.map((f) => f.id).sort()
-    expect(ids).toEqual(['leaf-1', 'leaf-2'])
+    expect(ids).toEqual(['test#/leaf-1', 'test#/leaf-2'])
+  })
+
+  // The full parse of a spec lacks these fields, the schema panels do show them.
+  describe.each([
+    ['only allOf', { $ref: '#/components/schemas/Zaak' }, 'nummer'],
+    ['inline fields', { type: 'object', properties: { naam: { type: 'string' } } }, 'naam'],
+  ])('a group with %s', (_, bodySchema, fieldName) => {
+    const body = { content: { 'application/json': { schema: bodySchema } } }
+    const spec = JSON.stringify({
+      openapi: '3.0.0',
+      info: { title: 'Test' },
+      paths: { '/zaken': { get: { responses: { 200: body } }, post: { requestBody: body } } },
+      components: {
+        schemas: {
+          Basis: { type: 'object', properties: { nummer: { type: 'string' } } },
+          Zaak: { allOf: [{ $ref: '#/components/schemas/Basis' }] },
+        },
+      },
+    })
+
+    it('has its fields in scope on both sides', () => {
+      sourceSchemaResource.write(parseSpecContent(spec, 'source'))
+      targetSpecsResource.write([createTargetSpec([], parseSpecContent(spec, 'target'))])
+      const store = useSuggestionScope()
+      store.toggle('source', useSourceSchema().displayedSchema.value.roots[0]!.id)
+      store.toggle('target', useTargetSpecs().displayedSchema.value.roots[0]!.id)
+      expect(store.scopedSourceLeaves.map((f) => f.name)).toEqual([fieldName])
+      expect(store.scopedTargetLeaves.map((f) => f.name)).toEqual([fieldName])
+    })
   })
 })

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { FieldMapping, MismatchType, TransformationRule, ValidatedFieldMapping } from '@/types'
+import type { ExpressionSolution } from '@/types/mapping'
 import type { Schema } from '@/domain/schema'
 import { analyze } from '@/domain/coupling'
 import type { ExportedFieldMapping } from '@/utils/exportSerializer'
@@ -129,8 +130,36 @@ export const useMappings = defineStore('mappings', () => {
     if (hoveredMappingId.value === id) hoveredMappingId.value = null
   }
 
-  function addTransformationRule(mappingId: string, rule: Omit<TransformationRule, 'id'>): void {
-    commit(ops.addRule(mappings.value, mappingId, rule))
+  function commitRemoval(next: FieldMapping[]): void {
+    commit(next)
+    const exists = (id: string | null) => mappings.value.some((m) => m.id === id)
+    if (selectedMappingId.value && !exists(selectedMappingId.value)) selectedMappingId.value = null
+    if (hoveredMappingId.value && !exists(hoveredMappingId.value)) hoveredMappingId.value = null
+  }
+
+  /** Remove every coupling to a field of the given target spec. */
+  function removeMappingsOfSpec(specId: string): void {
+    commitRemoval(ops.removeMappingsOfSpec(mappings.value, specId))
+  }
+
+  /** Remove every coupling with a source field, for when the source spec is removed. */
+  function removeMappingsOfSource(): void {
+    commitRemoval(ops.removeMappingsOfSource(mappings.value))
+  }
+
+  /** Set the coupling's one expression, replacing the one it had. */
+  function setTransformationRule(mappingId: string, rule: Omit<TransformationRule, 'id'>): void {
+    commit(ops.setRule(mappings.value, mappingId, rule))
+  }
+
+  /** Keep one of several expressions on an older coupling and drop the others. */
+  function keepTransformationRule(mappingId: string, ruleId: string): void {
+    commit(ops.keepRule(mappings.value, mappingId, ruleId))
+  }
+
+  /** Work the solution from an "Oplossen" dialog into the coupling's expression. */
+  function addSolution(mappingId: string, params: ExpressionSolution, sourcePath?: string): void {
+    commit(ops.addSolution(mappings.value, mappingId, params, sourcePath))
   }
 
   function removeTransformationRule(mappingId: string, ruleId: string): void {
@@ -193,11 +222,15 @@ export const useMappings = defineStore('mappings', () => {
     createAlternativeStorageCoupling,
     setAlternativeStorage,
     removeMapping,
+    removeMappingsOfSpec,
+    removeMappingsOfSource,
     selectMapping,
     hoverMapping,
     hoverField,
     leaveHover,
-    addTransformationRule,
+    setTransformationRule,
+    keepTransformationRule,
+    addSolution,
     removeTransformationRule,
     updateTransformationRule,
     toggleManualMismatchResolution,

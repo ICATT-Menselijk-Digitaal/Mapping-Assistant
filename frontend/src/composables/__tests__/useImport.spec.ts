@@ -1,20 +1,20 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { exportMetaResource } from '@/api/resources'
 import { useExport } from '../useExport'
 import { useImport } from '../useImport'
 import { useMappings } from '../useMappings'
 import { useAISuggestions } from '../useAISuggestions'
-import { useSchemaSide } from '../useSchemaSide'
-import type { MappingSetExport } from '@/utils/exportSerializer'
+import { useSourceSchema } from '../useSourceSchema'
+import { useTargetSpecs } from '../useTargetSpecs'
 import { ALTERNATIVE_STORAGE_REQUIRED_ANALYSIS, isResolved } from '@/domain/coupling'
 import { usedAlternativeStorageNames } from '@/domain/mappingOps'
 
-const exportPayload: MappingSetExport = {
+// The format from before several target specs: one `targetSchema`, no ids.
+const exportPayload = {
   metadata: { exportVersion: 7, exportedAt: '2026-06-04T00:00:00.000Z' },
   sourceSchema: {
     name: 'Source',
-    sourceUrl: null,
     fields: [
       {
         id: 'customerId',
@@ -35,7 +35,6 @@ const exportPayload: MappingSetExport = {
   },
   targetSchema: {
     name: 'Target',
-    sourceUrl: null,
     fields: [
       { id: 'id', name: 'id', path: 'id', dataType: 'string', required: true },
       { id: 'city', name: 'city', path: 'city', dataType: 'string', required: false },
@@ -64,8 +63,8 @@ beforeEach(() => {
 
 describe('useImport', () => {
   it('restores source schema, target schema, and field mappings from a valid file', async () => {
-    const src = useSchemaSide('source')
-    const tgt = useSchemaSide('target')
+    const src = useSourceSchema()
+    const tgt = useTargetSpecs()
     const mappings = useMappings()
     const importer = useImport()
 
@@ -77,13 +76,13 @@ describe('useImport', () => {
       'address',
       'address.city',
     ])
-    expect(tgt.schema.value.name).toBe('Target')
-    expect(tgt.schema.value.all().map((f) => f.id)).toEqual(['id', 'city'])
+    expect(tgt.displayedSchema.value.name).toBe('Target')
+    expect(tgt.displayedSchema.value.all().map((f) => f.id)).toEqual(['target#/id', 'target#/city'])
 
     expect(mappings.mappings).toHaveLength(2)
     expect(mappings.mappings[0]).toMatchObject({
       sourceFieldId: 'customerId',
-      targetFieldId: 'id',
+      targetFieldId: 'target#/id',
       status: 'confirmed',
     })
     expect(mappings.mappings[0]!.transformations).toHaveLength(1)
@@ -97,8 +96,8 @@ describe('useImport', () => {
   })
 
   it('emits a MappingSetImported event with the restored payload', async () => {
-    const src = useSchemaSide('source')
-    const tgt = useSchemaSide('target')
+    const src = useSourceSchema()
+    const tgt = useTargetSpecs()
     const importer = useImport()
 
     await importer.importMappingSet(jsonFile(exportPayload), src, tgt)
@@ -110,8 +109,8 @@ describe('useImport', () => {
   })
 
   it('preserves resolvesMismatch on transformation rules so the mismatch stays resolved', async () => {
-    const src = useSchemaSide('source')
-    const tgt = useSchemaSide('target')
+    const src = useSourceSchema()
+    const tgt = useTargetSpecs()
     const mappings = useMappings()
     const importer = useImport()
 
@@ -139,8 +138,8 @@ describe('useImport', () => {
 
   // Scenario: Importing a koppelingsset restores alternative-storage couplings and their names
   it('restores an alternative-storage coupling as resolved, with its name suggested again', async () => {
-    const src = useSchemaSide('source')
-    const tgt = useSchemaSide('target')
+    const src = useSourceSchema()
+    const tgt = useTargetSpecs()
     const mappings = useMappings()
     const importer = useImport()
 
@@ -165,8 +164,8 @@ describe('useImport', () => {
   })
 
   it('restores schemas only when fieldMappings is empty', async () => {
-    const src = useSchemaSide('source')
-    const tgt = useSchemaSide('target')
+    const src = useSourceSchema()
+    const tgt = useTargetSpecs()
     const mappings = useMappings()
     const importer = useImport()
 
@@ -174,13 +173,13 @@ describe('useImport', () => {
     await importer.importMappingSet(jsonFile(empty), src, tgt)
 
     expect(src.schema.value.all()).toHaveLength(3)
-    expect(tgt.schema.value.all()).toHaveLength(2)
+    expect(tgt.displayedSchema.value.all()).toHaveLength(2)
     expect(mappings.mappings).toHaveLength(0)
   })
 
   it('restores AI statistics from the export payload', async () => {
-    const src = useSchemaSide('source')
-    const tgt = useSchemaSide('target')
+    const src = useSourceSchema()
+    const tgt = useTargetSpecs()
     const ai = useAISuggestions()
     const importer = useImport()
 
@@ -195,16 +194,16 @@ describe('useImport', () => {
     expect(ai.totalGenerated).toBe(7)
     expect(ai.accepted).toBe(3)
     expect(ai.rejected).toBe(2)
-    expect([...ai.rejectedPairs]).toEqual(['a::b', 'c::d'])
+    expect([...ai.rejectedPairs]).toEqual(['a::target#/b', 'c::target#/d'])
   })
 
   describe('export version', () => {
     const exportAgain = () => {
-      const src = useSchemaSide('source')
-      const tgt = useSchemaSide('target')
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
       return useExport().exportMappingSet(
-        { schema: src.schema.value, sourceUrl: null },
-        { schema: tgt.schema.value, sourceUrl: null },
+        { schema: src.schema.value, rawSpec: null },
+        { schema: tgt.displayedSchema.value, specs: tgt.specs.value },
       )
     }
 
@@ -212,8 +211,8 @@ describe('useImport', () => {
     it('continues the count from the imported export version', async () => {
       await useImport().importMappingSet(
         jsonFile(exportPayload),
-        useSchemaSide('source'),
-        useSchemaSide('target'),
+        useSourceSchema(),
+        useTargetSpecs(),
       )
 
       expect(exportMetaResource.current()).toEqual({
@@ -228,8 +227,8 @@ describe('useImport', () => {
 
       await useImport().importMappingSet(
         jsonFile(exportPayload),
-        useSchemaSide('source'),
-        useSchemaSide('target'),
+        useSourceSchema(),
+        useTargetSpecs(),
       )
 
       expect(exportAgain().metadata.exportVersion).toBe(8)
@@ -242,11 +241,7 @@ describe('useImport', () => {
       const legacy = { version: '1.1', exportedAt: '2026-06-04T00:00:00.000Z', ...rest }
 
       const importer = useImport()
-      await importer.importMappingSet(
-        jsonFile(legacy),
-        useSchemaSide('source'),
-        useSchemaSide('target'),
-      )
+      await importer.importMappingSet(jsonFile(legacy), useSourceSchema(), useTargetSpecs())
 
       expect(importer.error.value).toBeNull()
       expect(exportAgain().metadata.exportVersion).toBe(1)
@@ -258,11 +253,7 @@ describe('useImport', () => {
       const unreadable = { ...exportPayload, metadata: { exportVersion: 'drie' } }
 
       const importer = useImport()
-      await importer.importMappingSet(
-        jsonFile(unreadable),
-        useSchemaSide('source'),
-        useSchemaSide('target'),
-      )
+      await importer.importMappingSet(jsonFile(unreadable), useSourceSchema(), useTargetSpecs())
 
       expect(importer.error.value).toBeNull()
       expect(importer.warnings.value.some((w) => /exportversie/i.test(w))).toBe(true)
@@ -274,8 +265,8 @@ describe('useImport', () => {
 
       await useImport().importMappingSet(
         new File(['{not-json'], 'broken.json', { type: 'application/json' }),
-        useSchemaSide('source'),
-        useSchemaSide('target'),
+        useSourceSchema(),
+        useTargetSpecs(),
       )
 
       expect(exportMetaResource.current().exportVersion).toBe(4)
@@ -283,8 +274,8 @@ describe('useImport', () => {
   })
 
   it('replaces existing state on import (does not merge)', async () => {
-    const src = useSchemaSide('source')
-    const tgt = useSchemaSide('target')
+    const src = useSourceSchema()
+    const tgt = useTargetSpecs()
     const mappings = useMappings()
     mappings.createMapping({ sourceFieldId: 'existing-src', targetFieldId: 'existing-tgt' })
 
@@ -293,6 +284,134 @@ describe('useImport', () => {
 
     expect(mappings.mappings).toHaveLength(2)
     expect(mappings.mappings.find((m) => m.sourceFieldId === 'existing-src')).toBeUndefined()
+  })
+
+  describe('OpenAPI specs in the file', () => {
+    // Zaak gets its fields through allOf, so they only exist on the displayed schema.
+    const spec = (title: string, method: 'get' | 'post') => {
+      const content = {
+        'application/json': { schema: { $ref: '#/components/schemas/Zaak' } },
+      }
+      return {
+        openapi: '3.0.0',
+        info: { title },
+        servers: [{ url: 'https://example.com/api' }],
+        paths: {
+          '/zaken': {
+            [method]:
+              method === 'get'
+                ? { responses: { '200': { content } } }
+                : { requestBody: { content } },
+          },
+        },
+        components: {
+          schemas: {
+            Basis: { type: 'object', properties: { id: { type: 'string' } } },
+            Zaak: { allOf: [{ $ref: '#/components/schemas/Basis' }] },
+          },
+        },
+      }
+    }
+    const withSpecs = {
+      ...exportPayload,
+      sourceSchema: { name: 'Bron', openApiSpec: spec('Bron', 'get') },
+      targetSchema: { name: 'Doel', openApiSpec: spec('Doel', 'post') },
+      fieldMappings: [{ sourceField: 'Zaak.id', targetField: 'Zaak.id', transformations: [] }],
+    }
+    const fetchSpy = vi.fn<typeof fetch>(() => Promise.reject(new Error('offline')))
+
+    beforeEach(() => vi.stubGlobal('fetch', fetchSpy))
+    afterEach(() => {
+      fetchSpy.mockClear()
+      vi.unstubAllGlobals()
+    })
+
+    it('restores the full specs without the network and exports the same specs again', async () => {
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
+      const importer = useImport()
+      await importer.importMappingSet(jsonFile(withSpecs), src, tgt)
+
+      expect(importer.error.value).toBeNull()
+      expect(src.displayedSchema.value.has('Zaak.id')).toBe(true)
+      expect(useMappings().mappings[0]!.orphaned).toBeUndefined()
+
+      const again = useExport().exportMappingSet(
+        { schema: src.displayedSchema.value, rawSpec: src.rawSpec.value },
+        { schema: tgt.displayedSchema.value, specs: tgt.specs.value },
+      )
+      expect(again.sourceSchema).toEqual(withSpecs.sourceSchema)
+      expect(again.targetSchemas).toEqual([{ id: 'doel', ...withSpecs.targetSchema }])
+      expect(again.fieldMappings).toEqual([
+        { ...withSpecs.fieldMappings[0], targetSchemaId: 'doel' },
+      ])
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
+
+    const urlOnly = {
+      ...withSpecs,
+      sourceSchema: { name: 'Bron', sourceUrl: 'https://example.com/bron.json' },
+      targetSchema: { name: 'Doel', sourceUrl: 'https://example.com/doel.json' },
+    }
+
+    it('asks to load the schema first for an older export that only has a URL', async () => {
+      const importer = useImport()
+      const result = await importer.importMappingSet(
+        jsonFile(urlOnly),
+        useSourceSchema(),
+        useTargetSpecs(),
+      )
+
+      expect(result).toBeNull()
+      expect(importer.error.value).toContain('Laad eerst het bronschema "Bron"')
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
+
+    it('imports an older URL-only export onto the matching loaded schemas', async () => {
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
+      await src.loadFromFile(jsonFile(spec('Bron', 'get')))
+      await tgt.loadFromFile(jsonFile(spec('Doel', 'post')))
+
+      const importer = useImport()
+      await importer.importMappingSet(jsonFile(urlOnly), src, tgt)
+
+      expect(importer.error.value).toBeNull()
+      expect(useMappings().mappings).toHaveLength(1)
+      expect(useMappings().mappings[0]!.orphaned).toBeUndefined()
+    })
+  })
+
+  it.each([
+    ['a coupling is malformed', { fieldMappings: [{ sourceField: 'a', targetField: 'b' }] }],
+    ['the target spec is invalid', { targetSchema: { name: 'T', openApiSpec: { foo: 1 } } }],
+    ['schema fields are malformed', { sourceSchema: { name: 'S', fields: [{ id: 1 }] } }],
+  ])('leaves the whole workspace untouched when %s', async (_case, broken) => {
+    const src = useSourceSchema()
+    const tgt = useTargetSpecs()
+    const mappings = useMappings()
+    await useImport().importMappingSet(jsonFile(exportPayload), src, tgt)
+    const before = [src.schema.value, tgt.displayedSchema.value, mappings.mappings]
+
+    const importer = useImport()
+    const result = await importer.importMappingSet(
+      jsonFile({ ...exportPayload, ...broken }),
+      src,
+      tgt,
+    )
+
+    expect(result).toBeNull()
+    expect(importer.error.value).toMatch(/^Ongeldig importbestand/)
+    expect([src.schema.value, tgt.displayedSchema.value, mappings.mappings]).toEqual(before)
+  })
+
+  it('imports a file without statistics', async () => {
+    const { statistics: _s, ...rest } = exportPayload
+    const importer = useImport()
+    await importer.importMappingSet(jsonFile(rest), useSourceSchema(), useTargetSpecs())
+
+    expect(importer.error.value).toBeNull()
+    expect(useAISuggestions().totalGenerated).toBe(0)
   })
 
   describe('error handling', () => {
@@ -306,8 +425,8 @@ describe('useImport', () => {
     }
 
     it('sets error and returns null when the file is not valid JSON', async () => {
-      const src = useSchemaSide('source')
-      const tgt = useSchemaSide('target')
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
       const importer = useImport()
 
       const result = await importer.importMappingSet(invalidJsonFile(), src, tgt)
@@ -318,8 +437,8 @@ describe('useImport', () => {
     })
 
     it('sets error and returns null when the payload shape is invalid', async () => {
-      const src = useSchemaSide('source')
-      const tgt = useSchemaSide('target')
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
       const importer = useImport()
 
       const result = await importer.importMappingSet(invalidShapeFile(), src, tgt)
@@ -329,14 +448,14 @@ describe('useImport', () => {
     })
 
     it('preserves existing app state when import fails on invalid format', async () => {
-      const src = useSchemaSide('source')
-      const tgt = useSchemaSide('target')
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
       const mappings = useMappings()
       const ai = useAISuggestions()
 
       await useImport().importMappingSet(jsonFile(exportPayload), src, tgt)
       const sourceFieldsBefore = src.schema.value.all().map((f) => f.id)
-      const targetFieldsBefore = tgt.schema.value.all().map((f) => f.id)
+      const targetFieldsBefore = tgt.displayedSchema.value.all().map((f) => f.id)
       const mappingsBefore = mappings.mappings.map((m) => ({ ...m }))
       const aiTotalBefore = ai.totalGenerated
 
@@ -345,14 +464,14 @@ describe('useImport', () => {
 
       expect(result).toBeNull()
       expect(src.schema.value.all().map((f) => f.id)).toEqual(sourceFieldsBefore)
-      expect(tgt.schema.value.all().map((f) => f.id)).toEqual(targetFieldsBefore)
+      expect(tgt.displayedSchema.value.all().map((f) => f.id)).toEqual(targetFieldsBefore)
       expect(mappings.mappings).toEqual(mappingsBefore)
       expect(ai.totalGenerated).toBe(aiTotalBefore)
     })
 
     it('clears the previous error on a successful import', async () => {
-      const src = useSchemaSide('source')
-      const tgt = useSchemaSide('target')
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
       const importer = useImport()
 
       await importer.importMappingSet(invalidShapeFile(), src, tgt)
@@ -363,8 +482,8 @@ describe('useImport', () => {
     })
 
     it('clearError() resets the error ref', async () => {
-      const src = useSchemaSide('source')
-      const tgt = useSchemaSide('target')
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
       const importer = useImport()
 
       await importer.importMappingSet(invalidShapeFile(), src, tgt)
@@ -375,8 +494,8 @@ describe('useImport', () => {
     })
 
     it('clearWarnings() resets the warnings ref', async () => {
-      const src = useSchemaSide('source')
-      const tgt = useSchemaSide('target')
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
       const importer = useImport()
 
       const payload = { ...exportPayload, metadata: { exportVersion: 'drie' } }
@@ -388,8 +507,8 @@ describe('useImport', () => {
     })
 
     it('surfaces deserializer warnings (unreadable export version)', async () => {
-      const src = useSchemaSide('source')
-      const tgt = useSchemaSide('target')
+      const src = useSourceSchema()
+      const tgt = useTargetSpecs()
       const importer = useImport()
 
       const payload = { ...exportPayload, metadata: { exportVersion: 'drie' } }

@@ -44,6 +44,9 @@ function buildFieldNode(
     maxLength: display.maxLength as number | undefined,
   }
   if (enumValues) field.enumValues = enumValues
+  if (display.readOnly === true) field.readOnly = true
+  if (display.format === 'date' || display.format === 'date-time')
+    field.dateNotation = display.format
   return field
 }
 
@@ -306,7 +309,11 @@ export function parseOpenApiSchema(spec: unknown): Schema {
   return buildSchema(extractSchemaName(spec), tree)
 }
 
-export function parseOpenApiSchemaFiltered(spec: unknown, allowedNames: string[]): Schema {
+export function parseOpenApiSchemaFiltered(
+  spec: unknown,
+  allowedNames: string[],
+  inlineSchemas: OperationSchemas['inlineSchemas'] = new Map(),
+): Schema {
   if (!spec || typeof spec !== 'object') return buildSchema('', [])
   const s = spec as Record<string, unknown>
 
@@ -318,7 +325,6 @@ export function parseOpenApiSchemaFiltered(spec: unknown, allowedNames: string[]
   const allowedSet = new Set(allowedNames)
   const allSchemaNames = Object.keys(allSchemas)
   const filteredNames = allSchemaNames.filter((n) => allowedSet.has(n))
-  if (filteredNames.length === 0) return buildSchema(extractSchemaName(spec), [])
 
   // Use full schema count for path prefix consistency with the stored schema's field IDs
   const multiSchema = allSchemaNames.length > 1
@@ -340,6 +346,10 @@ export function parseOpenApiSchemaFiltered(spec: unknown, allowedNames: string[]
       if (children) field.children = children
       fields.push(field)
     }
+  }
+
+  for (const [name, schemaDef] of inlineSchemas) {
+    fields.push(...parseSchemaDefinition(name, schemaDef, allSchemas))
   }
 
   return buildSchema(extractSchemaName(spec), fields)
@@ -368,30 +378,75 @@ function resolvePaginatedSchemaName(
   return innerName && innerName in allSchemas ? innerName : schemaName
 }
 
-function extractBodySchemaRefs(
-  body: unknown,
-  allSchemas: Record<string, unknown>,
-  operationKey: string,
-  acc: { names: Set<string>; inlineSchemas: Map<string, Record<string, unknown>> },
+type JsonObject = Record<string, unknown>
+
+function isObject(v: unknown): v is JsonObject {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+/** Follow a local $ref to a shared response, request body or parameter. */
+function followRef(value: unknown, spec: JsonObject): unknown {
+  let current = value
+  // The limit only guards against references that point at each other.
+  for (let i = 0; i < 10 && isObject(current) && typeof current.$ref === 'string'; i++) {
+    if (!current.$ref.startsWith('#/')) return undefined
+    current = current.$ref
+      .slice(2)
+      .split('/')
+      .map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'))
+      .reduce<unknown>((node, key) => (isObject(node) ? node[key] : undefined), spec)
+  }
+  return current
+}
+
+/** The schemas of a request or response body: per media type, or directly in Swagger 2. */
+function bodySchemas(body: unknown, spec: JsonObject): unknown[] {
+  const b = followRef(body, spec)
+  if (!isObject(b)) return []
+  if (!isObject(b.content)) return [b.schema]
+  return Object.values(b.content).map((mediaType) =>
+    isObject(mediaType) ? mediaType.schema : undefined,
+  )
+}
+
+/**
+ * Collect what a body schema is made of: a component by name, an inline object
+ * under `inlineName`. A list counts as its items, a choice as all its options.
+ */
+function collectSchemas(
+  schema: unknown,
+  allSchemas: JsonObject,
+  inlineName: string,
+  acc: { names: Set<string>; inlineSchemas: Map<string, JsonObject> },
+  visitedRefs: ReadonlySet<string> = new Set(),
 ): void {
-  if (!body || typeof body !== 'object') return
-  const b = body as Record<string, unknown>
-  const content = b.content as Record<string, unknown> | undefined
-  if (!content) return
+  if (!isObject(schema)) return
+  const collect = (s: unknown, visited = visitedRefs) =>
+    collectSchemas(s, allSchemas, inlineName, acc, visited)
 
-  for (const mediaTypeObj of Object.values(content)) {
-    if (!mediaTypeObj || typeof mediaTypeObj !== 'object') continue
-    const m = mediaTypeObj as Record<string, unknown>
-    const schema = m.schema as Record<string, unknown> | undefined
-    if (!schema) continue
-
-    if (schema.$ref && typeof schema.$ref === 'string') {
-      const name = refName(schema.$ref)
-      if (name && name in allSchemas) acc.names.add(resolvePaginatedSchemaName(name, allSchemas))
-    } else if (schema.properties) {
-      acc.names.add(operationKey)
-      acc.inlineSchemas.set(operationKey, schema)
+  if (typeof schema.$ref === 'string') {
+    const name = refName(schema.$ref)
+    if (!name || !(name in allSchemas) || visitedRefs.has(name)) return
+    const target = allSchemas[name]
+    if (isObject(target) && target.type === 'array') {
+      collect(target, new Set(visitedRefs).add(name))
+    } else {
+      acc.names.add(resolvePaginatedSchemaName(name, allSchemas))
     }
+    return
+  }
+  if (schema.type === 'array') return collect(schema.items)
+
+  const options = schema.anyOf ?? schema.oneOf
+  if (!schema.properties && Array.isArray(options)) return options.forEach((o) => collect(o))
+  // A lone allOf only adds e.g. a description to the schema it refers to.
+  if (!schema.properties && Array.isArray(schema.allOf) && schema.allOf.length === 1) {
+    return collect(schema.allOf[0])
+  }
+  // The first media type wins; the others nearly always describe the same body.
+  if ((schema.properties || schema.allOf) && !acc.inlineSchemas.has(inlineName)) {
+    acc.names.add(inlineName)
+    acc.inlineSchemas.set(inlineName, schema)
   }
 }
 
@@ -422,21 +477,30 @@ export function schemasByOperation(
     const operation = item[method] as Record<string, unknown> | undefined
     if (!operation) continue
 
+    // Becomes the first part of field paths, where a dot separates the parts.
+    const operationName = `${method.toUpperCase()} ${pathKey}`.replace(/\./g, '_')
+
     if (role === 'response') {
       const responses = operation.responses as Record<string, unknown> | undefined
       if (!responses) continue
       for (const [statusCode, response] of Object.entries(responses)) {
         if (!statusCode.startsWith('2')) continue
-        extractBodySchemaRefs(
-          response,
-          allSchemas,
-          `${method.toUpperCase()} ${pathKey} (${statusCode})`,
-          acc,
-        )
+        for (const schema of bodySchemas(response, s)) {
+          collectSchemas(schema, allSchemas, `${operationName} (${statusCode})`, acc)
+        }
       }
     } else {
-      const requestBody = operation.requestBody as Record<string, unknown> | undefined
-      extractBodySchemaRefs(requestBody, allSchemas, `${method.toUpperCase()} ${pathKey}`, acc)
+      // The Dutch API standard for searching with POST: its body has search
+      // parameters, not data to write.
+      if (pathKey.endsWith('/_zoek')) continue
+      // Swagger 2 has the request body among the parameters.
+      const parameters = Array.isArray(operation.parameters) ? operation.parameters : []
+      const bodyParameter = parameters
+        .map((p) => followRef(p, s))
+        .find((p) => isObject(p) && p.in === 'body')
+      for (const schema of bodySchemas(operation.requestBody ?? bodyParameter, s)) {
+        collectSchemas(schema, allSchemas, operationName, acc)
+      }
     }
   }
 

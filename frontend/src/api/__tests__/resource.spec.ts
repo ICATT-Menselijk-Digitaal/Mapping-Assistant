@@ -65,6 +65,24 @@ describe('defineRemoteResource', () => {
     expect(resource.state.value).toEqual([5, 6, 7])
   })
 
+  it('reports a failed load and does not overwrite the stored data', async () => {
+    const { resource, storageKey } = makeResource()
+    await setVersioned(storageKey, [42])
+    vi.spyOn(localBackend, 'getVersioned').mockRejectedValueOnce(new Error('read failed'))
+
+    await resource.load()
+    expect(resource.loadError.value).toBeInstanceOf(Error)
+
+    resource.write([1])
+    await flush()
+    expect(resource.state.value).toEqual([1]) // still usable in memory
+    expect((await getVersioned<number[]>(storageKey)).data).toEqual([42])
+
+    await resource.load() // e.g. a retry that succeeds
+    expect(resource.loadError.value).toBeNull()
+    expect(resource.state.value).toEqual([42])
+  })
+
   it('sets error when setVersioned rejects (e.g. quota exceeded)', async () => {
     const { resource } = makeResource()
     vi.spyOn(localBackend, 'setVersioned').mockRejectedValueOnce(

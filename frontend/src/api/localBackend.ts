@@ -58,14 +58,11 @@ function isEnvelope(v: unknown): v is Versioned<unknown> {
   return typeof v === 'object' && v !== null && 'rev' in v && 'updatedAt' in v && 'data' in v
 }
 
+/** Rejects when storage can't be read: a failed read must never look like an empty workspace. */
 export async function getVersioned<T>(key: string): Promise<Versioned<T | null>> {
-  try {
-    const raw: unknown = await (await db()).get(STORE, key)
-    if (isEnvelope(raw)) return raw as Versioned<T | null>
-    return { rev: '', updatedAt: 0, data: (raw ?? null) as T | null }
-  } catch {
-    return { rev: '', updatedAt: 0, data: null }
-  }
+  const raw: unknown = await (await db()).get(STORE, key)
+  if (isEnvelope(raw)) return raw as Versioned<T | null>
+  return { rev: '', updatedAt: 0, data: (raw ?? null) as T | null }
 }
 
 export async function setVersioned<T>(key: string, data: T): Promise<Versioned<T>> {
@@ -79,6 +76,20 @@ export async function isStorageAvailable(): Promise<boolean> {
   try {
     await db()
     return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Ask the browser not to evict our data when disk space runs low. Resolves to
+ * whether storage is persistent; the browser (or the user) may refuse.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (!navigator.storage?.persist) return false
+    if (await navigator.storage.persisted()) return true
+    return await navigator.storage.persist()
   } catch {
     return false
   }

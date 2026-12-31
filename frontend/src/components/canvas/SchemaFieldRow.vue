@@ -126,7 +126,7 @@ const rowClass = computed(() => props.fieldRowClass(props.field.id))
           fieldTypeBadge(field.dataType).text,
         ]"
       >
-        {{ fieldTypeBadge(field.dataType).label }}
+        {{ fieldTypeBadge(field.dataType, field.dateNotation).label }}
       </span>
       <span
         v-if="field.required"
@@ -241,7 +241,7 @@ const rowClass = computed(() => props.fieldRowClass(props.field.id))
           fieldTypeBadge(field.dataType).text,
         ]"
       >
-        {{ fieldTypeBadge(field.dataType).label }}
+        {{ fieldTypeBadge(field.dataType, field.dateNotation).label }}
       </span>
       <span
         v-if="isEnum"
