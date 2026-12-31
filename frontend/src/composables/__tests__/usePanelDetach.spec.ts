@@ -68,6 +68,16 @@ describe('usePanelDetach', () => {
     expect(openSpy.mock.calls[0]![0]).toBe('/panel/koppelingen?session=session-a&debug=1')
   })
 
+  it('passes target scope test mode on to the detached window', () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue({} as Window)
+    window.history.replaceState({}, '', '/?targetScope=1')
+
+    usePanelDetach().detachKoppelingenPanel(SESSION)
+    window.history.replaceState({}, '', '/')
+
+    expect(openSpy.mock.calls[0]![0]).toBe('/panel/koppelingen?session=session-a&targetScope=1')
+  })
+
   it('sets koppelingenPanelPopupBlocked and returns false when popup is blocked', () => {
     vi.spyOn(window, 'open').mockReturnValue(null)
 

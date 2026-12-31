@@ -1103,11 +1103,13 @@ describe('AISuggestionPanel', () => {
             status: 'pending',
           },
         ] as AiSuggestion[]
+        aiStore.traceSuggestion('1')
 
         scopeStore.toggle('target', 'doelschema#/tgt-status')
         await wrapper.vm.$nextTick()
 
         expect(aiStore.suggestions).toHaveLength(0)
+        expect(aiStore.tracedSuggestionId).toBeNull()
       })
     })
   })

@@ -11,6 +11,8 @@ import {
 import { usePanelDetach } from '../usePanelDetach'
 import { useMappings } from '../useMappings'
 import { useAISuggestions } from '../useAISuggestions'
+import { useSuggestionScope } from '../useSuggestionScope'
+import { aiStatsResource, emptyAiStats, mappingsResource } from '@/api/resources'
 
 // ---------------------------------------------------------------------------
 // BroadcastChannel mock
@@ -55,6 +57,7 @@ const OTHER_SESSION = 'session-b'
 beforeEach(() => {
   MockBroadcastChannel.reset()
   sessionStorage.clear()
+  localStorage.clear()
   setActivePinia(createPinia())
 })
 
@@ -198,7 +201,7 @@ describe('usePanelSync', () => {
     it('main window announces itself with MainWindowOpened on init', () => {
       usePanelSync().init({ sessionId: SESSION, role: 'main' })
 
-      expect(sentMessages(getChannel())).toEqual([{ type: 'MainWindowOpened' }])
+      expect(sentMessages(getChannel())[0]).toEqual({ type: 'MainWindowOpened' })
     })
 
     it('detached window announces itself with KoppelingenPanelOpened on init', () => {
@@ -405,6 +408,169 @@ describe('usePanelSync', () => {
       // toRaw() strips the Vue reactive proxy — structuredClone would throw on a Proxy
       expect(() => structuredClone(msg.suggestions)).not.toThrow()
     })
+  })
+
+  describe('suggestion scope sync', () => {
+    it('main window broadcasts a changed scope', async () => {
+      const ch = initAs('main')
+
+      useSuggestionScope().toggle('source', 'zaak')
+      await nextTick()
+
+      expect(sentMessages(ch)).toEqual([
+        { type: 'SuggestionScopeChanged', sourceRootIds: ['zaak'], targetRootIds: [] },
+      ])
+    })
+
+    it('detached window takes over the scope without echoing it', async () => {
+      const ch = initAs('koppelingen-panel')
+
+      await receive(ch, {
+        type: 'SuggestionScopeChanged',
+        sourceRootIds: ['zaak'],
+        targetRootIds: ['besluit'],
+      })
+
+      const scope = useSuggestionScope()
+      expect([...scope.selectedSourceRootIds]).toEqual(['zaak'])
+      expect([...scope.selectedTargetRootIds]).toEqual(['besluit'])
+      expect(sentMessages(ch)).toEqual([])
+    })
+
+    it('leaves an equal scope alone, so nothing reacts to it', async () => {
+      const ch = initAs('koppelingen-panel')
+      const scope = useSuggestionScope()
+      scope.toggle('target', 'besluit')
+      const before = scope.selectedTargetRootIds
+
+      await receive(ch, {
+        type: 'SuggestionScopeChanged',
+        sourceRootIds: [],
+        targetRootIds: ['besluit'],
+      })
+
+      expect(scope.selectedTargetRootIds).toBe(before)
+    })
+
+    it('main window sends its scope when it opens, for a panel that stayed open', () => {
+      usePanelSync().init({ sessionId: SESSION, role: 'main' })
+
+      expect(sentMessages(getChannel())).toContainEqual({
+        type: 'SuggestionScopeChanged',
+        sourceRootIds: [],
+        targetRootIds: [],
+      })
+    })
+
+    it('main window sends its scope when the detached window is ready', async () => {
+      const ch = initAs('main')
+      useSuggestionScope().toggle('source', 'zaak')
+      await nextTick()
+      ch.postMessage.mockClear()
+
+      await receive(ch, { type: 'PanelReady' })
+
+      expect(sentMessages(ch)).toContainEqual({
+        type: 'SuggestionScopeChanged',
+        sourceRootIds: ['zaak'],
+        targetRootIds: [],
+      })
+    })
+  })
+
+  describe('traced suggestion sync', () => {
+    it('broadcasts the suggestion that is traced', async () => {
+      const ch = initAs('koppelingen-panel')
+
+      useAISuggestions().traceSuggestion('s1-t1')
+      await nextTick()
+
+      expect(sentMessages(ch)).toEqual([{ type: 'SuggestionTraced', suggestionId: 's1-t1' }])
+    })
+
+    it('traces it in the main window and bumps the nonce, so the canvas scrolls', async () => {
+      const ch = initAs('main')
+      const aiStore = useAISuggestions()
+      const nonce = aiStore.selectionNonce
+
+      await receive(ch, { type: 'SuggestionTraced', suggestionId: 's1-t1' })
+
+      expect(aiStore.tracedSuggestionId).toBe('s1-t1')
+      expect(aiStore.selectionNonce).toBe(nonce + 1)
+      expect(sentMessages(ch)).toEqual([])
+    })
+  })
+
+  describe('AI statistics sync', () => {
+    beforeEach(() => aiStatsResource.write(emptyAiStats()))
+
+    it('broadcasts AIStatisticsUpdated when the statistics change', async () => {
+      const ch = initAs('koppelingen-panel')
+
+      aiStatsResource.update((stats) => ({ ...stats, rejected: 1 }))
+      await nextTick()
+
+      expect(sentMessages(ch)).toEqual([{ type: 'AIStatisticsUpdated' }])
+    })
+
+    it('re-reads the statistics when another window changed them', async () => {
+      const load = vi.spyOn(aiStatsResource, 'load').mockResolvedValue(emptyAiStats())
+      const ch = initAs('main')
+
+      await receive(ch, { type: 'AIStatisticsUpdated' })
+
+      expect(load).toHaveBeenCalledOnce()
+      load.mockRestore()
+    })
+  })
+
+  it('does not echo a slow message when a quicker one finishes first', async () => {
+    let finishLoad = () => {}
+    const load = vi.spyOn(mappingsResource, 'load').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishLoad = () => {
+            mappingsResource.write([])
+            resolve([])
+          }
+        }),
+    )
+    const ch = initAs('main')
+
+    await receive(ch, { type: 'MappingsUpdated' })
+    await receive(ch, { type: 'SelectionChanged', mappingId: 'abc' })
+    finishLoad()
+    await nextTick()
+    await nextTick()
+
+    expect(load).toHaveBeenCalledOnce()
+    expect(sentMessages(ch)).toEqual([])
+    load.mockRestore()
+  })
+
+  it('detached window gives a reloaded main window the open suggestions and tab back', async () => {
+    const suggestion = {
+      id: 's1-t1',
+      sourceFieldId: 's1',
+      targetFieldId: 't1',
+      confidenceScore: 0.9,
+      reasoning: 'test',
+      status: 'pending' as const,
+    }
+    const ch = initAs('koppelingen-panel')
+    useAISuggestions().suggestions = [suggestion]
+    usePanelDetach().activeTab = 'ai'
+    await nextTick()
+    ch.postMessage.mockClear()
+
+    await receive(ch, { type: 'MainWindowOpened' })
+
+    expect(sentMessages(ch)).toContainEqual({
+      type: 'AISuggestionsUpdated',
+      suggestions: [suggestion],
+      lowConfidenceSuggestions: [],
+    })
+    expect(sentMessages(ch)).toContainEqual({ type: 'ActiveTabChanged', tab: 'ai' })
   })
 
   // Scenario: Detached window loads and needs the current state from the main window

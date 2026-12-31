@@ -20,15 +20,17 @@ Zie je de melding **Pop-upvenster geblokkeerd**? Sta dan in je browser pop-ups t
 
 ## Hoe werken de vensters samen?
 
-Beide vensters lopen automatisch gelijk. Kies je in het losse venster een koppeling, dan schuift het hoofdvenster naar de juiste velden. Ook nieuwe koppelingen, transformaties, schema's en AI-suggesties zie je in beide vensters.
+Beide vensters lopen automatisch gelijk. Kies je in het losse venster een koppeling, dan schuift het hoofdvenster naar de juiste velden. Ook nieuwe koppelingen, transformaties en schema's zie je in beide vensters.
 
-De knoppen om te importeren en exporteren blijven in het hoofdvenster. Je mag beide vensters gerust herladen; openstaande AI-suggesties kunnen daarbij wel verloren gaan.
+[AI-suggesties](05-ai-suggesties.md) maak en beoordeel je in het losse venster op dezelfde manier als anders. Het bereik kies je in het hoofdvenster; het losse venster neemt je keuze meteen over. Klik je in het losse venster op een voorstel, dan zie je de stippellijn in het hoofdvenster.
+
+De knoppen om te importeren en exporteren blijven in het hoofdvenster. Je mag de vensters gerust herladen. Doe dat één voor één: zolang het andere venster open is, blijven je openstaande AI-suggesties bewaard.
 
 ## Waar moet je op letten?
 
 - **Laat het hoofdvenster open.** Sluit je dat, dan zie je in het losse venster een melding. Sluit dan ook het losse venster en open MAP opnieuw. Je opgeslagen werk blijft bewaard.
-- **Maak AI-suggesties bij voorkeur in het hoofdvenster.** Verander je het bereik nadat je in het losse venster het tabblad **AI Suggesties** hebt geopend, dan neemt het losse venster die wijziging niet over. Het gebruikt dan nog je oude keuze. Herlaad het losse venster om de nieuwe keuze over te nemen.
-- **De [testmodus](05-ai-suggesties.md#testmodus-ook-het-doelbereik-kiezen) werkt niet in het losse venster.**
+- **Wacht tot de AI klaar is.** Sluit of herlaad je het losse venster, of plaats je het terug, terwijl de AI nog bezig is, dan krijg je geen voorstellen.
+- **Zet de [testmodus](05-ai-suggesties.md#testmodus-ook-het-doelbereik-kiezen) aan of uit voordat je het paneel loskoppelt.** Het losse venster neemt de stand over van het moment waarop je loskoppelt.
 - **Open MAP niet zelf in een tweede tabblad of venster.** Dit wordt niet ondersteund: het ene tabblad kan het werk van het andere overschrijven. Alleen vensters die je met **Loskoppelen** opent, lopen gelijk. Zie [Risico's](07-lokale-opslag.md#risicos-en-wat-je-eraan-doet).
 - Het werkt alleen op dezelfde computer en in dezelfde browser. Je kunt er dus niet mee samenwerken met een collega.
 

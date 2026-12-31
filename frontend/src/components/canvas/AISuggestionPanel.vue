@@ -89,6 +89,7 @@ watch(
     if (!targetScopeEnabled.value) return
     aiStore.suggestions = []
     aiStore.lowConfidenceSuggestions = []
+    aiStore.tracedSuggestionId = null
   },
 )
 

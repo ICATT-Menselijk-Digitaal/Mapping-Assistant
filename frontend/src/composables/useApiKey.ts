@@ -17,6 +17,14 @@ function readStoredKey(): string | null {
 }
 const storedKey = ref<string | null>(readStoredKey())
 
+// Fires only when another window changed localStorage: the key was entered or
+// removed in the detached Koppelingspaneel, or in the main window.
+window.addEventListener('storage', (event) => {
+  if (event.key !== STORAGE_KEY && event.key !== null) return
+  storedKey.value = readStoredKey()
+  if (!storedKey.value) sessionKey.value = null
+})
+
 // The env key is for local development only. Vite inlines env vars into the
 // public JavaScript, so a production build must never read it: the DEV check
 // makes the bundler drop the key from the bundle entirely.

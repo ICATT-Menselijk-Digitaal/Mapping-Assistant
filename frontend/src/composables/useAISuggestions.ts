@@ -83,6 +83,15 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
     selectionNonce.value++
   }
 
+  /**
+   * Take over the traced suggestion from another window. Bumps the nonce like
+   * traceSuggestion(), so the canvas scrolls to the fields.
+   */
+  function applyTrace(id: string | null): void {
+    tracedSuggestionId.value = id
+    selectionNonce.value++
+  }
+
   // Keep suggestions consistent with actual mappings: if the administrator
   // manually maps a pair that a suggestion had proposed, drop that
   // suggestion (and clear its trace if any). Without this, the same pair
@@ -384,6 +393,7 @@ export const useAISuggestions = defineStore('aiSuggestions', () => {
     acceptSuggestion,
     rejectSuggestion,
     traceSuggestion,
+    applyTrace,
     removeSuggestionsOfSpec,
     removeAllSuggestions,
     restoreStatistics,

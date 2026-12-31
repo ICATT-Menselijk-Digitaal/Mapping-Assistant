@@ -85,6 +85,17 @@ export const useSuggestionScope = defineStore('suggestionScope', () => {
     ref_(side).value = new Set()
   }
 
+  /**
+   * Take over a side's selection from the main window. An equal selection is
+   * left alone, so watchers only react to a real change.
+   */
+  function replaceSelection(side: MappingSide, rootIds: readonly string[]): void {
+    const target = ref_(side)
+    const next = new Set(rootIds)
+    if (next.size === target.value.size && [...next].every((id) => target.value.has(id))) return
+    target.value = next
+  }
+
   // Auto-prune: whenever a side's schema changes, drop any stored root IDs
   // that no longer reference a valid root. Callers used to have to invoke
   // pruneAgainst manually from a schema watcher; the store now owns the
@@ -123,6 +134,7 @@ export const useSuggestionScope = defineStore('suggestionScope', () => {
     isSelected,
     toggle,
     clear,
+    replaceSelection,
     scopedSourceLeaves,
     scopedTargetLeaves,
   }

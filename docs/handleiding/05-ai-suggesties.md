@@ -81,7 +81,7 @@ De score is een inschatting van de AI zelf, geen garantie. Ook een voorstel met 
 - Je krijgt per bronveld hoogstens twee voorstellen per doelschema.
 - Voorstellen zonder duidelijke uitleg toont MAP niet. Dat geldt ook als onduidelijk is voor welk doelschema een voorstel is.
 - Een afgewezen voorstel komt niet meer terug, ook niet na een export en import.
-- Voorstellen worden **niet bewaard**. Herlaad je de pagina, dan zijn de openstaande voorstellen weg.
+- Voorstellen worden **niet bewaard**. Herlaad je de pagina, dan zijn de openstaande voorstellen weg. Alleen met een [losgekoppeld venster](08-meerdere-vensters.md) blijven ze bewaard zolang het andere venster open is.
 - Je kunt pas nieuwe suggesties maken als de voorstellen met hoge zekerheid zijn beoordeeld.
 - Heeft het doelveld intussen al een koppeling, dan verdwijnt het voorstel bij **Accepteer** zonder dat er iets verandert.
 
@@ -104,7 +104,7 @@ Er verschijnen nu ook vinkjes in het doelpaneel. Kies aan **beide** kanten minst
 Let hierop:
 
 - Verander je het doelbereik, dan verdwijnen de openstaande voorstellen.
-- De testmodus werkt alleen in het hoofdvenster. In een [losgekoppeld venster](08-meerdere-vensters.md) kijkt de AI weer naar alle doelvelden. Maak je suggesties dus in het hoofdvenster.
+- Een [losgekoppeld venster](08-meerdere-vensters.md) neemt de testmodus over als die aanstond toen je het venster loskoppelde. Zet je de testmodus daarna aan of uit, plaats het paneel dan terug en koppel het opnieuw los.
 - Het aan- of uitzetten herlaadt de pagina. Beoordeel daarom eerst je openstaande voorstellen.
 
 ## Welke gegevens gaan naar de AI?

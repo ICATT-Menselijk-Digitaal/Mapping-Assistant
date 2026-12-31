@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import router from '@/router'
 import { isDebugEnabled } from '@/utils/debugLog'
+import { isTargetScopeEnabled } from './useTargetScopeFlag'
 
 export type KoppelingenTab = 'koppelingen' | 'ai'
 
@@ -118,7 +119,11 @@ export const usePanelDetach = defineStore('panelDetach', () => {
    * goes in the URL so the detached window only listens to its own main window.
    */
   function detachKoppelingenPanel(sessionId: string): boolean {
-    const query = { session: sessionId, ...(isDebugEnabled() ? { debug: '1' } : {}) }
+    const query = {
+      session: sessionId,
+      ...(isTargetScopeEnabled() ? { targetScope: '1' } : {}),
+      ...(isDebugEnabled() ? { debug: '1' } : {}),
+    }
     const url = router.resolve({ name: 'panel-koppelingen', query }).href
     const win = window.open(url, '_blank', 'width=900,height=900')
     if (!win) {
