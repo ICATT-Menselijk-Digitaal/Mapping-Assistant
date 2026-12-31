@@ -10,7 +10,7 @@
 - [Suggesties maken en beoordelen](#suggesties-maken-en-beoordelen)
 - [Testmodus: ook het doelbereik kiezen](#testmodus-ook-het-doelbereik-kiezen)
 - [Welke gegevens gaan naar de AI?](#welke-gegevens-gaan-naar-de-ai)
-- [Meekijken met de AI (debugmodus)](#meekijken-met-de-ai-debugmodus)
+- [Meekijken met de AI (debugmodus)](#meekijken-met-de-ai-debugmodus-voor-de-technische-lezers)
 
 ## Wat doet de AI?
 
@@ -118,7 +118,7 @@ MAP stuurt deze gegevens via OpenRouter naar een AI-model (nu Claude Sonnet van 
 
 MAP stuurt geen echte zaak- of persoonsgegevens, want die heeft MAP niet. Zet zelf ook geen persoonsgegevens in expressies of standaardwaarden: die kunnen wel worden meegestuurd. Je opmerkingen worden niet meegestuurd.
 
-Wil je precies zien wat er wordt verstuurd? Gebruik dan de [debugmodus](#meekijken-met-de-ai-debugmodus).
+Wil je precies zien wat er wordt verstuurd? Gebruik dan de [debugmodus](#meekijken-met-de-ai-debugmodus-voor-de-technische-lezers).
 
 Zijn de veldnamen of beschrijvingen van een systeem vertrouwelijk? Overleg dan eerst binnen je organisatie of je AI mag gebruiken.
 

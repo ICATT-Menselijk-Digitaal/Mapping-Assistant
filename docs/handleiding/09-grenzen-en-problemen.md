@@ -63,7 +63,7 @@ MAP is nog in ontwikkeling. Dit hoofdstuk beschrijft wat er nu wel en niet kan.
 | **AI-service niet beschikbaar** | Controleer je internetverbinding en je tegoed bij OpenRouter. Probeer het daarna opnieuw |
 | **Er is geen knop Oplossen** | MAP kan dit probleem niet betrouwbaar zelf oplossen. Gebruik [AI](04-transformaties.md#stap-2-oplossen-met-ai) of [schrijf zelf een expressie](04-transformaties.md#stap-3-zelf-een-expressie-schrijven) |
 | **MAP vraagt welke regel je wilt houden** | De koppeling komt uit een oudere versie en heeft meerdere regels. [Kies er één](04-transformaties.md#de-regel-bekijken-bewerken-en-verwijderen) |
-| **De AI doet vreemde of geen voorstellen** | Kijk met de [debugmodus](05-ai-suggesties.md#meekijken-met-de-ai-debugmodus) wat MAP verstuurt en wat de AI antwoordt |
+| **De AI doet vreemde of geen voorstellen** | Kijk met de [debugmodus](05-ai-suggesties.md#meekijken-met-de-ai-debugmodus-voor-de-technische-lezers) wat MAP verstuurt en wat de AI antwoordt |
 | **AI maakt geen regel bij een koppeling** | Lees de melding onder de knop. Probeer het opnieuw, omschrijf je wens preciezer of controleer je sleutel |
 | **Opgeloste problemen staan na import weer open** | Het bestand komt uit een oudere versie van MAP, waarin [vinkjes](04-transformaties.md#een-probleem-zelf-afvinken) nog niet meegingen. Vink ze opnieuw af en exporteer opnieuw |
 | **Exportknop is grijs** | Laad eerst een bronschema en een doelschema met velden |
